@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import uuid
 from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
+from krx_screener import db
 from krx_screener import server as web
 from krx_screener import universe as uni
 from krx_screener.analysis import (
@@ -30,11 +32,23 @@ from krx_screener.analysis import (
 )
 from krx_screener.analysis_queue import PENDING, AnalysisQueue, QueueEntry, QueueRow
 from krx_screener.api import STALE_SCHEMA
-from krx_screener.asof import AsOfError, resolve_as_of
+from krx_screener.asof import REFERENCE_CODE, AsOfError, resolve_as_of
 from krx_screener.config import ConfigError, load_config
 from krx_screener.db import DatabaseError
 from krx_screener.flow import REASON_LABELS, STATUS_LABELS, apply_flow, naver_trend
-from krx_screener.prices import PriceStore, fdr_fetcher
+from krx_screener.outcomes import (
+    HORIZONS,
+    LIMITATIONS,
+    NO_PRICE,
+    OK,
+    Outcome,
+    compute,
+    days_after,
+    group_stats,
+)
+from krx_screener.outcomes import PENDING as PENDING_OUTCOME
+from krx_screener.prices import PriceFetchError, PriceStore, fdr_fetcher
+from krx_screener.repository import Session, SessionRepository
 from krx_screener.results import load_done_analysis, write_analysis, write_results
 from krx_screener.screen import condition_names, lookback_days, run_screen
 
@@ -645,6 +659,172 @@ def list_queue(
         console.print("등급 분포: " + " · ".join(f"{k} {v}" for k, v in ratings.items()))
     if state is not None or offset or count is not None:
         console.print(f"[dim]표에는 {len(shown)}개만 보입니다 (필터·구간 적용). 요약은 전체 기준입니다.[/dim]")
+
+
+def _percent(value: float | None) -> str:
+    return "—" if value is None else f"{value * 100 + 0.0:+.1f}%"
+
+
+_OUTCOME_REASONS = {PENDING_OUTCOME: "아직", NO_PRICE: "시세 없음"}
+
+
+def _outcome_cells(outcome: Outcome) -> list[str]:
+    if outcome.status != OK:
+        reason = _OUTCOME_REASONS[outcome.status]
+        return [reason, reason]
+    return [_percent(outcome.ret), f"{_percent(outcome.mfe)} / {_percent(outcome.mae)}"]
+
+
+def _pick_ranked_session(repo: SessionRepository, session_text: str | None, as_of: date | None) -> Session:
+    if session_text is not None:
+        try:
+            session = repo.get_session(uuid.UUID(session_text))
+        except ValueError:
+            console.print(f"[red]세션 ID 형식이 올바르지 않습니다: {session_text}[/red]")
+            raise typer.Exit(2) from None
+        if session is None:
+            console.print("[red]세션을 찾지 못했습니다.[/red]")
+            raise typer.Exit(1)
+        if session.ranked_at is None:
+            console.print("[red]아직 정리하지 않은 세션입니다. 정리(순위 매기기)를 마친 세션만 볼 수 있습니다.[/red]")
+            raise typer.Exit(1)
+        return session
+    session = repo.latest_ranked_session(as_of)
+    if session is None:
+        where = f"기준일 {as_of} 에 " if as_of else ""
+        console.print(f"[red]{where}정리한 세션이 없습니다. 세션을 정리(순위 매기기)한 뒤에 볼 수 있습니다.[/red]")
+        raise typer.Exit(1)
+    return session
+
+
+def _covers(frame: pd.DataFrame, as_of: date) -> bool:
+    return not frame.empty and frame.index[0].date() <= as_of
+
+
+@app.command()
+def outcomes(
+    session_text: Annotated[
+        str | None, typer.Option("--session", help="세션 ID (기본: 가장 최근에 정리한 세션)")
+    ] = None,
+    as_of: Annotated[
+        str | None, typer.Option("--date", help="이 기준일의 세션 중 가장 최근에 정리한 것 (YYYY-MM-DD)")
+    ] = None,
+    config_path: Annotated[Path, typer.Option("--config", help="설정 파일")] = Path("config.yaml"),
+    cache: Annotated[Path, typer.Option("--cache", help="시세 캐시 폴더")] = Path("cache"),
+    workers: Annotated[int, typer.Option("--workers", min=1, max=16, help="동시 조회 수")] = 8,
+) -> None:
+    """정리한 세션의 후보가 기준일 뒤 5·20거래일 동안 어떻게 움직였는지 평가점수·순위 구간별로 보여준다 (#91).
+
+    시세만 읽는다. 분석 서버에 연결하지 않고(쿼터를 쓰지 않는다) DB 도 바꾸지 않는다. 결과는 저장하지 않는다.
+    """
+    if session_text is not None and as_of is not None:
+        console.print("[red]--session 과 --date 는 함께 쓸 수 없습니다.[/red]")
+        raise typer.Exit(2)
+    requested = _parse_date(as_of)
+    try:
+        config = load_config(config_path)
+    except ConfigError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from None
+
+    try:
+        conn = db.connect()
+    except DatabaseError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+    with conn:
+        try:
+            repo = SessionRepository(conn)
+            session = _pick_ranked_session(repo, session_text, requested)
+            items = repo.items(session.id)
+            stale = repo.rank_is_stale(session.id)
+        except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
+            console.print(f"[red]{STALE_SCHEMA}[/red]")
+            raise typer.Exit(1) from None
+
+    today = _today_kst()
+    try:
+        end = resolve_as_of(today, None, fdr_fetcher)
+    except AsOfError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from None
+
+    base = session.as_of
+    after: list[date] = []
+    if end > base:
+        # 같은 날짜 폴더의 캐시를 목록 뽑기도 읽으므로 그보다 짧은 구간으로 캐시를 만들지 않는다
+        lookback = max(lookback_days(config.filters), (end - base).days + 14)
+        store = PriceStore(fdr_fetcher, end, lookback, cache, today=today)
+        fresh = PriceStore(fdr_fetcher, end, lookback, cache, today=today, refresh=True)
+
+        def history(code: str) -> pd.DataFrame | None:
+            try:
+                frame = store.get(code)
+                return frame if _covers(frame, base) else fresh.get(code)  # 기준일을 담지 않은 캐시는 다시 받는다
+            except PriceFetchError:
+                return None
+
+        calendar = history(REFERENCE_CODE)
+        if calendar is None:
+            console.print("[red]거래일을 확인하지 못했습니다 (삼성전자 시세 조회 실패).[/red]")
+            raise typer.Exit(1)
+        after = days_after(calendar, base)
+        with Progress(
+            TextColumn("시세 조회"), BarColumn(), TextColumn("{task.completed}/{task.total}"),
+            TimeElapsedColumn(), console=console,
+        ) as bar:
+            task = bar.add_task("outcomes", total=len(items))
+            results = compute(items, base, after, history, workers, lambda d, t: bar.update(task, completed=d))
+    else:
+        results = compute(items, base, after, lambda code: None, workers)
+
+    console.print(
+        f"세션 {session.id} · 기준일 {base} · 시세 기준 {end} (기준일 뒤 {len(after)}거래일 지남) · 후보 {len(items)}개"
+    )
+    if stale:
+        console.print("[yellow]정리한 뒤에 다시 분석한 종목이 있어 순위가 낡았습니다. 다시 정리하면 순위가 바뀔 수 있습니다.[/yellow]")
+
+    # 기간이 아직 안 지난 거래일 수는 열을 만들지 않고 아래에 문장으로 알린다 (모든 후보가 "아직" 이라 표만 넓어진다)
+    shown = [n for n in HORIZONS if len(after) >= n]
+    ordered = sorted(results, key=lambda r: (r.item.rank is None, r.item.rank or 0, r.item.seq))
+    if shown:
+        table = Table(title="후보별 사후 수익률 (종가 기준, 최대 상승 / 최대 하락)")
+        table.add_column("순위", justify="right")
+        table.add_column("종목코드", no_wrap=True)
+        table.add_column("종목명", no_wrap=True)
+        table.add_column("평가점수", justify="right")
+        for n in shown:
+            table.add_column(f"{n}일 수익률", justify="right")
+            table.add_column(f"{n}일 최대 상승 / 하락", justify="right")
+        for r in ordered:
+            item = r.item
+            score = "—" if item.score is None else f"{round(item.score, 2) + 0.0:+.2f}"
+            cells = [str(item.rank) if item.rank else "—", item.code, item.name, score]
+            for n in shown:
+                cells += _outcome_cells(r.outcomes[n])
+            table.add_row(*cells)
+        console.print(table)
+
+    for n in HORIZONS:
+        if n not in shown:
+            console.print(f"{n}거래일이 아직 지나지 않았습니다 (기준일 뒤 {len(after)}거래일). {n}일 결과는 비워 둡니다.")
+            continue
+        groups = group_stats(results, n)
+        if not any(g.computed for g in groups):
+            console.print(f"[yellow]{n}거래일 결과를 계산할 수 있는 후보가 없습니다 (시세를 읽지 못함).[/yellow]")
+            continue
+        summary = Table(title=f"{n}거래일 뒤 구간별 요약")
+        for name in ("구간", "후보", "계산됨", "평균", "중앙값", "평균 최대 상승", "평균 최대 하락"):
+            summary.add_column(name, justify="left" if name == "구간" else "right", no_wrap=name == "구간")
+        for g in groups:
+            summary.add_row(
+                g.label, str(g.total), str(g.computed), _percent(g.mean), _percent(g.median),
+                _percent(g.mean_mfe), _percent(g.mean_mae),
+            )
+        console.print(summary)
+
+    for line in LIMITATIONS:
+        console.print(f"[dim]· {line}[/dim]")
 
 
 def _format_duration(seconds: float) -> str:
