@@ -73,6 +73,8 @@ export KRX_SCREENER_DATABASE_URL=postgresql://krx:krx@127.0.0.1:5433/krx_screene
 .venv/bin/krx-screener analyze --offset 0 --count 20   # 목록 1~20번만 TradingAgents-KR 로 분석 (쿼터 사용)
 .venv/bin/krx-screener analyze --offset 20 --count 20  # 이어서 21~40번 (--offset 은 건너뛸 개수)
 .venv/bin/krx-screener list              # 분석 대기열의 전체 목록과 처리 여부
+.venv/bin/krx-screener outcomes          # 가장 최근에 정리한 세션의 사후 수익률 (5·20거래일, 쿼터 안 씀)
+.venv/bin/krx-screener outcomes --date 2026-11-05   # 그 기준일의 정리한 세션
 ```
 
 결과는 `results/<기준일>/` 에 저장된다.
@@ -93,6 +95,14 @@ export KRX_SCREENER_DATABASE_URL=postgresql://krx:krx@127.0.0.1:5433/krx_screene
 - `--dry-run` 은 서버에 연결하지 않고 보낼 목록과 예상 시간만 보여준다.
 - 영숫자 종목코드(예: `0126Z0`)도 서버(TradingAgents-KR #181 이후)가 받으므로 다른 종목처럼 보낸다. 서버가 거절하는 형식(소문자, 5자·7자 등)만 보내지 않고 "건너뜀" 으로 기록한다 (#82).
 - `list --state pending|running|done|failed|skipped` 로 한 상태만 볼 수 있다.
+
+### outcomes
+
+- 정리한 세션의 후보마다 기준일 종가에서 **5·20거래일 뒤 종가까지의 수익률**과 그 기간 종가 기준 최대 상승폭·최대 하락폭을 보여 주고,
+  순위 1/3 구간·평가점수 부호(> 0, = 0, < 0)·순위 없음 구간별 평균·중앙값을 낸다 (#91). 평가점수가 무언가를 가려내는지 확인하는 용도다.
+- 시세만 읽는다. 분석 서버에 연결하지 않고(쿼터 0) DB 도 바꾸지 않으며 결과를 저장하지 않는다. 기본은 가장 최근에 정리한 세션이고 `--session <ID>`·`--date` 로 고른다.
+- 기간이 아직 안 지난 거래일 수는 비워 두고 그렇다고 알린다 (0 으로 채우지 않는다). 시세가 없는 종목은 "시세 없음" 이다.
+- 결과에는 늘 한계 문장이 붙는다: 종목 종류는 조회 시점 기준이고 상장폐지 종목이 빠져 결과가 좋게 나올 수 있다, 종가 기준이다, 지수 대비가 아니다, 세션 몇 개로는 결론을 내지 않는다.
 
 ## 문서
 

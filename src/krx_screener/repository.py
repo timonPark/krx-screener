@@ -206,6 +206,15 @@ class SessionRepository:
             row = cur.execute(f"{_SESSION_SQL} ORDER BY s.created_at DESC, s.id DESC LIMIT 1").fetchone()
         return Session(**row) if row else None
 
+    def latest_ranked_session(self, as_of: date | None = None) -> Session | None:
+        """정리한 세션 중 가장 최근에 만든 것. ``as_of`` 를 주면 그 기준일의 세션 중에서 고른다 (사후 검증 #91)."""
+        where = "WHERE s.ranked_at IS NOT NULL" + (" AND s.as_of = %s" if as_of else "")
+        with self._cursor() as cur:
+            row = cur.execute(
+                f"{_SESSION_SQL} {where} ORDER BY s.created_at DESC, s.id DESC LIMIT 1", (as_of,) if as_of else ()
+            ).fetchone()
+        return Session(**row) if row else None
+
     def list_sessions(self) -> list[Session]:
         """최근 순."""
         with self._cursor() as cur:
