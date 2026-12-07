@@ -5,6 +5,8 @@
 - 등급을 읽지 못한 에이전트는 평균에서 뺀다. 빈 칸을 0(보유)으로 치지 않는다. 하나도 못 읽었으면 점수는 None 이다 — 점수를 지어내지 않는다.
 - 종목마다 등급을 낸 에이전트 수와 전체 수를 같이 돌려준다 (적은 수로 계산한 점수를 화면에서 구별할 수 있게).
 - 에이전트의 등급만으로 계산한다. 보고서 본문은 읽지 않고, 모델을 다시 부르지 않으니 쿼터도 들지 않는다.
+- 평균만으로는 모두 보유인 종목과 매수·매도가 반반인 종목이 같아 보이므로, 강세(+)·약세(−) 등급을 낸 에이전트 수를 따로 센다 (#92).
+  표시만 하고 점수·순위 계산에는 쓰지 않는다. 세는 일은 저장된 에이전트별 등급으로 조회할 때 한다 (``repository``).
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ from dataclasses import dataclass
 from krx_screener.agent_ratings import AGENT_TOTAL
 
 RATING_POINTS: dict[str, int] = {"Buy": 2, "Overweight": 1, "Hold": 0, "Underweight": -1, "Sell": -2}
+BULLISH: tuple[str, ...] = tuple(r for r, p in RATING_POINTS.items() if p > 0)  # 매수·비중 확대
+BEARISH: tuple[str, ...] = tuple(r for r, p in RATING_POINTS.items() if p < 0)  # 비중 축소·매도
 
 
 @dataclass(frozen=True)

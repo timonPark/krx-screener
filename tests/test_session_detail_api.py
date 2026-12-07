@@ -18,7 +18,8 @@ from krx_screener.repository import Item
 ITEM_KEYS = {
     "seq", "code", "name", "market", "sector_code", "sector_name", "description", "is_caution", "is_foreign",
     "close", "avg_trading_value", "rsi", "flow_status", "foreign_net_5d", "institution_net_5d", "state",
-    "analyzed_at", "error_message", "report_id", "decision_label", "score", "agents_rated", "agents_total", "rank",
+    "analyzed_at", "error_message", "report_id", "decision_label", "score", "agents_rated", "agents_total",
+    "agents_bullish", "agents_bearish", "rank",
 }
 
 
@@ -114,6 +115,16 @@ def test_a_finished_stock_shows_its_result(client, repo):
     assert (done["state"], done["decision_label"], done["score"]) == ("done", "보유", 0.3)
     assert (done["agents_rated"], done["agents_total"]) == (9, 10)
     assert (done["report_id"], done["analyzed_at"]) == ("028050_20261106_172435", "2026-11-06T01:20:00Z")
+
+
+def test_a_finished_stock_shows_how_many_agents_were_bullish_and_bearish(client, repo):
+    session = seed(repo)
+    repo.mark_done(session.id, "028050", decision="Hold", score=0.0, agents_rated=4, agents_total=10)
+    repo.save_agent_ratings(session.id, "028050", {"bull": "Buy", "market": "Overweight", "bear": "Sell", "news": "Underweight"})
+    items = by_code(get(client, session.id).json())
+    assert (items["028050"]["agents_bullish"], items["028050"]["agents_bearish"]) == (2, 2)
+    # 등급을 하나도 읽지 않은 종목은 0 이 아니라 null 이다
+    assert (items["207940"]["agents_bullish"], items["207940"]["agents_bearish"]) == (None, None)
 
 
 def test_a_failed_stock_shows_the_reason(client, repo):
