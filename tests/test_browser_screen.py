@@ -124,6 +124,11 @@ def test_processing_updates_the_screen_and_organizing_is_gated_until_everything_
     assert facts["allProcessed"]["organizeDisabled"] is False
     # 점수는 저장값(−2 ~ +2)에 100 을 곱한 정수로 보인다. 부호는 붙이고 0 은 부호가 없다 (#76)
     assert facts["scores"] == ["1:+60", "2:−80", "3:+20", "4:—", "5:+40", "6:0", "7:+60", "8:−40"]
+    # 평가점수 아래에 강세·약세 에이전트 수가 보인다. 실패한 종목은 보이지 않고, 모두 보유인 종목은 0 · 0 이다 (#96)
+    assert facts["splits"] == [
+        "1:강세 3 · 약세 0", "2:강세 0 · 약세 4", "3:강세 2 · 약세 0", "4:",
+        "5:강세 4 · 약세 0", "6:강세 0 · 약세 0", "7:강세 3 · 약세 0", "8:강세 0 · 약세 2",
+    ]
     # 정리하면 점수 높은 순으로 순위가 붙고 실패한 종목은 순위에서 빠진다
     organized = facts["organized"]
     assert organized["sort"] == "rank" and organized["stale"] is False
@@ -185,9 +190,39 @@ def test_a_list_that_failed_shows_why_and_blocks_processing(scenario, pg_conn):
     assert card["startDisabled"] and card["organizeDisabled"] and "만들지 못했습니다" in card["startHint"]
 
 
+def test_agent_split_shows_only_for_done_items_with_stored_ratings(scenario, pg_conn):
+    """강세·약세는 완료되고 저장된 에이전트별 등급이 있는 종목에만 보인다 (#96).
+
+    재처리에 실패해 이전 등급이 남은 종목, 저장된 등급 없이 점수만 있는 완료 종목에는 보이지 않는다.
+    """
+    sid = uuid.uuid4()
+    pg_conn.execute("INSERT INTO sessions (id, as_of) VALUES (%s, '2026-11-05')", (sid,))
+    rows = [  # seq, code, state, score, agents_rated
+        (1, "028050", "done", 0.2, 10),
+        (2, "207940", "failed", 0.2, 10),
+        (3, "003490", "done", 0.3, 3),
+    ]
+    for seq, code, state, score, rated in rows:
+        pg_conn.execute(
+            "INSERT INTO session_items (session_id, seq, code, name, market, state, decision, score, agents_rated, agents_total)"
+            " VALUES (%s, %s, %s, %s, 'KOSPI', %s, 'Hold', %s, %s, 10)",
+            (sid, seq, code, f"종목{seq}", state, score, rated),
+        )
+    for code in ("028050", "207940"):  # 1번(완료)과 2번(재처리 실패, 이전 등급이 남음)에만 저장된 등급이 있다
+        for agent, rating in [("market", "Buy"), ("news", "Underweight"), ("bull", "Overweight")]:
+            pg_conn.execute(
+                "INSERT INTO item_agent_ratings (session_id, code, agent, rating) VALUES (%s, %s, %s, %s)", (sid, code, agent, rating)
+            )
+    cells = scenario("seededSplits")["cells"]
+    assert cells[0] == "1:완료:+20에이전트 10/10 · 강세 2 · 약세 1"
+    assert cells[1] == "2:실패:—"  # 남은 등급이 있어도 실패한 종목에는 보이지 않는다
+    assert cells[2] == "3:완료:+30에이전트 3/10"  # 저장된 등급이 없으면 0 · 0 으로 채우지 않는다
+
+
 def test_the_mock_mode_runs_without_a_backend_and_builds_a_new_list(scenario):
     facts = scenario("mock")
     assert facts["tag"] is True and facts["first"]["rows"] == 14
+    assert facts["firstSplits"] == ["1:강세 4 · 약세 1", "2:강세 1 · 약세 5", "3:강세 3 · 약세 2", "4:"]  # 예시 데이터에도 보인다 (#96)
     assert facts["first"]["filter"].startswith("20일 평균 거래대금 10억↑")
     assert facts["building"] == "목록을 만드는 중입니다"
     assert facts["ready"]["total"] == "14" and facts["ready"]["session"].startswith("2026-11-04")

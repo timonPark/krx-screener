@@ -117,6 +117,7 @@ const scenarios: Record<string, Scenario> = {
     await ui.idle();
     out.allProcessed = { done: await ui.text('p-done'), failed: await ui.text('p-failed'), organizeDisabled: await ui.disabled('organize-btn') };
     out.scores = (await ui.rows()).map((r: Row): string => `${r.seq}:${r.score.split('에이전트')[0].trim()}`);   // 화면에 보이는 점수 글 (에이전트 수는 뺀다)
+    out.splits = (await ui.rows()).map((r: Row): string => `${r.seq}:${(/강세 \d+ · 약세 \d+/.exec(r.score) ?? [''])[0]}`);   // 강세·약세 에이전트 수 (#96). 없으면 빈 글
     await ui.click('organize-btn');
     await page.waitFor(`document.getElementById('sort').value === 'rank'`, 15000);
     // 정렬이 바뀐 뒤에도 정리 응답 다음의 조회가 끝나야 순위와 요약이 그려진다: 요약 카드가 나타날 때까지 기다린 뒤에 읽는다
@@ -266,11 +267,19 @@ const scenarios: Record<string, Scenario> = {
     };
   },
 
+  // 미리 넣어 둔 세션: 강세·약세가 보이지 않아야 하는 경우들 (#96)
+  async seededSplits(page: Page, ui: Ui, out: Facts): Promise<void> {
+    await page.goto(base);
+    await page.waitFor(`document.getElementById('m-total').textContent === '3'`, 15000);
+    out.cells = (await ui.rows()).map((r: Row): string => `${r.seq}:${r.status}:${r.score}`);
+  },
+
   // 예시 모드(?mock=1): 백엔드 없이 화면이 돌고 새 목록이 끝까지 만들어진다
   async mock(page: Page, ui: Ui, out: Facts): Promise<void> {
     await page.goto(new URL('?mock=1', base).href);
     out.tag = await ui.shown('mock-tag');
     out.first = { total: await ui.text('m-total'), rows: (await ui.rows()).length, filter: await ui.text('m-filter') };
+    out.firstSplits = (await ui.rows()).slice(0, 4).map((r: Row): string => `${r.seq}:${(/강세 \d+ · 약세 \d+/.exec(r.score) ?? [''])[0]}`);   // 끝난 3개만 보인다 (#96)
     await ui.set('asof', '2026-11-04');
     await ui.click('new-list-btn');
     await page.waitFor(`!document.getElementById('build-card').hidden`, 10000);
