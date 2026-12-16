@@ -27,6 +27,7 @@ krx-screener 작업 지침서. 코스피·코스닥 전종목에서 규칙만으
 
 - 브랜치 1개 = 작업 1개. 이름: `{type}/{slug}` (type: feat, fix, refactor, test, docs, chore).
 - `main` 직접 커밋·푸시 금지 (초기 골격 커밋 제외). 머지는 사용자 승인 후.
+- 작업 기록은 머지 승인을 받기 전에 마감하고, 머지 뒤에는 머지 커밋으로 머지 → `main` 받기 → 이슈·에픽 체크박스 확인 → 작업 브랜치 삭제까지 한다 (`docs/workflow.md` "머지와 마무리").
 - 브랜치마다 `work_history/yyyy-mm-dd-{slug}.md` 를 만들어 작업과 함께 커밋한다.
   내용: 수행한 변경 / 설계 결정 변경 사항 / 검증 결과 / 다음 작업 핸드오프.
 - 커밋은 한 커밋 = 한 논리적 변경. 메시지는 한국어, 첫 줄 50자 이내, 본문에 "왜".
@@ -73,5 +74,5 @@ krx-screener 작업 지침서. 코스피·코스닥 전종목에서 규칙만으
 ## 참조
 
 - `README.md` (실행 방법), `GLOSSARY.md`, `config.yaml`, `work_history/`
-- `docs/backend-design.md` (백엔드 설계), `docs/frontend-spec.md` (화면 명세), `docs/api-testing.md` (테스트 방법), `docs/adr/` (결정 기록)
+- `docs/workflow.md` (작업 절차), `docs/backend-design.md` (백엔드 설계), `docs/frontend-spec.md` (화면 명세), `docs/api-testing.md` (테스트 방법), `docs/adr/` (결정 기록)
 - `frontend/README.md` (화면 파일)
