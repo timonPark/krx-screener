@@ -1,6 +1,6 @@
 # 2026-12-16 #104 PR 확인 때 화면 변화와 보는 방법 알리기
 
-상위 에픽 #100 (공통 하네스의 작업 절차 이식). 원본: `timonPark/issue-harness` `ko` 브랜치 `docs/issue-workflow/README.md` after 3 (PR 확인)과 `categories.md` 의 리뷰 서버 규칙.
+상위 에픽 #100 (공통 하네스의 작업 절차 이식). PR #110 (`risk:low`). 원본: `timonPark/issue-harness` `ko` 브랜치 `docs/issue-workflow/README.md` after 3 (PR 확인)과 `categories.md` 의 리뷰 서버 규칙.
 
 ## 수행한 변경
 
