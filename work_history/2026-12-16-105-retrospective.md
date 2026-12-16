@@ -1,6 +1,6 @@
 # 2026-12-16 #105 회고와 실수 문제집
 
-상위 에픽 #100 (공통 하네스의 작업 절차 이식). 원본: `timonPark/issue-harness` `ko` 브랜치의 `docs/issue-workflow/README.md` "회고"와 `work_history/README.md` "실수 문제집".
+상위 에픽 #100 (공통 하네스의 작업 절차 이식). PR #108 (`risk:low`). 원본: `timonPark/issue-harness` `ko` 브랜치의 `docs/issue-workflow/README.md` "회고"와 `work_history/README.md` "실수 문제집".
 
 ## 수행한 변경
 
