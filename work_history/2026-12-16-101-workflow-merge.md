@@ -1,6 +1,6 @@
 # 2026-12-16 #101 작업 절차 문서와 머지 후 마무리 절차
 
-상위 에픽 #100 (공통 하네스의 작업 절차 이식). 원본: `timonPark/issue-harness` `ko` 브랜치의 `docs/issue-workflow/README.md` after 4~9.
+상위 에픽 #100 (공통 하네스의 작업 절차 이식). PR #107 (`risk:low`). 원본: `timonPark/issue-harness` `ko` 브랜치의 `docs/issue-workflow/README.md` after 4~9.
 
 ## 수행한 변경
 
