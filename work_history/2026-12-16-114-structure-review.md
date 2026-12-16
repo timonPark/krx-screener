@@ -1,6 +1,6 @@
 # 2026-12-16 #114 구조 점검 절차
 
-상위 에픽 #100 (2차). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/structure-review.md`.
+상위 에픽 #100 (2차). PR #118 (`risk:low`). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/structure-review.md`.
 
 ## 수행한 변경
 
