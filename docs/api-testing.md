@@ -69,6 +69,10 @@ write_state_log(
 
 에이전트 이름: `market`, `news`, `fundamentals`, `bull`, `bear`, `research_manager`, `aggressive`, `conservative`, `neutral`, `portfolio_manager`. 빠진 에이전트는 `Hold`. 감성 분석가와 트레이더 칸에는 원래 `등급` 줄이 없다 (실제 로그에서 확인한 구조).
 
+### 저장된 에이전트별 등급
+
+분석을 돌리지 않고 종목의 에이전트별 등급만 넣으려면 `repo.save_agent_ratings(session.id, code, {"bull": "Buy", "bear": "Sell"})` 를 쓴다. 종목 응답의 `agents_bullish`·`agents_bearish`(강세·약세 에이전트 수, #92)는 이 저장값으로 조회할 때 세므로, 넣지 않은 종목은 `null` 이다 (`tests/test_session_detail_api.py`, `tests/test_report_stocks.py`).
+
 ## 예: 요청을 보내고 DB 상태를 검증
 
 ```python

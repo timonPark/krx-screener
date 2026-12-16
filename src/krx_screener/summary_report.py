@@ -34,8 +34,8 @@ STALE_NOTE = "※ 정리 이후 다시 분석된 종목이 있어 낡았을 수 
 DISCLAIMER = "등급과 이 요약은 분석 결과이고 투자 권유가 아닙니다."
 THEME_HEAD = ("업종", "후보", "평균 평가점수", "등급", "수급 상태", "평균 RSI", "외국인 5일(주)", "기관 5일(주)")
 THEME_RIGHT = {1, 2, 5, 6, 7}  # 숫자 칸 (오른쪽 정렬)
-STOCK_HEAD = ("순위", "종목", "코드", "최종 등급", "평가점수")
-STOCK_RIGHT = {0, 4}
+STOCK_HEAD = ("순위", "종목", "코드", "최종 등급", "평가점수", "강세 / 약세")
+STOCK_RIGHT = {0, 4, 5}
 GRADE_CLASS = {"Buy": "g-buy", "Overweight": "g-overweight", "Hold": "g-hold", "Underweight": "g-underweight", "Sell": "g-sell"}
 
 
@@ -114,15 +114,25 @@ def _grade(item: Item) -> str:
     return RATING_LABELS.get(item.decision, item.decision) or "—"
 
 
+def _split(item: Item) -> str:
+    """강세·약세 에이전트 수 (``3 / 2``). 에이전트 등급을 하나도 읽지 못한 종목은 비운다 (0 / 0 은 모두 보유라는 뜻이라 다르다)."""
+    if item.agents_bullish is None or item.agents_bearish is None:
+        return "—"
+    return f"{item.agents_bullish} / {item.agents_bearish}"
+
+
 def _stock_cells(item: Item) -> list[str]:
-    return [str(item.rank), item.name, item.code, _grade(item), _score(item.score)]
+    return [str(item.rank), item.name, item.code, _grade(item), _score(item.score), _split(item)]
 
 
 def _stock_note(ranked: int, unranked: int) -> str:
     if ranked == 0:
         text = "순위에 들어간 종목이 없습니다."
     else:
-        text = f"순위에 들어간 종목 {ranked}개의 최종 등급과 평가점수를 순위 순으로 적었습니다. 평가점수는 저장값(−2 ~ +2)입니다."
+        text = (
+            f"순위에 들어간 종목 {ranked}개의 최종 등급과 평가점수, 강세 / 약세 에이전트 수를 순위 순으로 적었습니다. "
+            "평가점수는 저장값(−2 ~ +2)입니다."
+        )
     if unranked:
         text += f" 순위에 들어가지 않은 종목 {unranked}개(실패·점수 없음·정리 이후에 끝난 종목)는 뺐습니다."
     return text
@@ -196,6 +206,9 @@ def _basis_sections(criteria: Mapping | None, items: Sequence[Item]) -> list[tup
                 "등급을 읽지 못한 에이전트는 평균에서 빼며 0 으로 치지 않습니다. 모든 에이전트의 비중이 같고 강세·약세 리서처도 포함합니다.",
                 "최종 등급(TradingAgents-KR 의 최종 결정)과는 다른 값입니다.",
                 "순위는 평가점수가 높은 순이고, 같으면 순번(평균 거래대금이 큰 순)이 앞선 종목이 위입니다.",
+                "강세 / 약세: 강세(매수·비중 확대) 등급을 낸 에이전트 수와 약세(비중 축소·매도) 등급을 낸 에이전트 수입니다. "
+                "평균이 같아도 의견이 갈린 종목(예: 3 / 3)과 모두 보유인 종목(0 / 0)을 구별하려고 싣습니다. "
+                "표시만 하며 평가점수와 순위는 바꾸지 않습니다. 에이전트 등급을 하나도 읽지 못한 종목은 비워 둡니다.",
             ],
         ),
     ]
@@ -267,7 +280,7 @@ def render_markdown(
     ranked, unranked = _ranked(items)
     lines += ["", "## 종목별 결과", "", _stock_note(len(ranked), unranked)]
     if ranked:
-        lines += ["", "| " + " | ".join(STOCK_HEAD) + " |", "|---:|---|---|---|---:|"]
+        lines += ["", "| " + " | ".join(STOCK_HEAD) + " |", "|---:|---|---|---|---:|---:|"]
         lines += ["| " + " | ".join(_cell(c) for c in _stock_cells(i)) + " |" for i in ranked]
 
     lines += ["", "---", "", DISCLAIMER, ""]
@@ -350,9 +363,12 @@ def render_html(
         head = "".join(f'<th class="r">{e(h)}</th>' if i in STOCK_RIGHT else f"<th>{e(h)}</th>" for i, h in enumerate(STOCK_HEAD))
         rows = []
         for item in ranked:
-            rank, name, code, grade, score = _stock_cells(item)
+            rank, name, code, grade, score, split = _stock_cells(item)
             badge = f'<span class="grade {GRADE_CLASS.get(item.decision, "g-hold")}">{e(grade)}</span>'
-            rows.append(f'<tr><td class="r">{e(rank)}</td><td>{e(name)}</td><td>{e(code)}</td><td>{badge}</td><td class="r">{e(score)}</td></tr>')
+            rows.append(
+                f'<tr><td class="r">{e(rank)}</td><td>{e(name)}</td><td>{e(code)}</td><td>{badge}</td>'
+                f'<td class="r">{e(score)}</td><td class="r">{e(split)}</td></tr>'
+            )
         out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{''.join(rows)}</tbody></table>")
     out += [f"<footer>{e(DISCLAIMER)}</footer>", "</main></body></html>"]
     return "\n".join(out) + "\n"

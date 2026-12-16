@@ -139,6 +139,8 @@ class ItemOut(BaseModel):
     score: float | None
     agents_rated: int
     agents_total: int
+    agents_bullish: int | None  # 강세(매수·비중 확대) 등급을 낸 에이전트 수. 등급을 하나도 읽지 못했으면 null (#92)
+    agents_bearish: int | None  # 약세(비중 축소·매도) 등급을 낸 에이전트 수. 등급을 하나도 읽지 못했으면 null
     rank: int | None
 
     @classmethod
@@ -153,7 +155,8 @@ class ItemOut(BaseModel):
             state=item.state, analyzed_at=_utc(item.analyzed_at), error_message=item.error_message,
             report_id=item.report_id,
             decision_label=item.decision if item.decision == REVIEW else RATING_LABELS.get(item.decision, ""),
-            score=item.score, agents_rated=item.agents_rated, agents_total=item.agents_total, rank=item.rank,
+            score=item.score, agents_rated=item.agents_rated, agents_total=item.agents_total,
+            agents_bullish=item.agents_bullish, agents_bearish=item.agents_bearish, rank=item.rank,
         )
 
 

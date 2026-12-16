@@ -217,6 +217,40 @@ def test_ratings_stay_inside_their_session(repo):
     assert repo.agent_ratings(second.id, "028050") == {}
 
 
+def test_an_item_counts_its_bullish_and_bearish_agents_from_the_saved_ratings(repo):
+    """매수·비중 확대는 강세, 비중 축소·매도는 약세, 보유는 어느 쪽도 아니다 (#92)."""
+    session = seeded(repo)
+    repo.save_agent_ratings(
+        session.id, "028050",
+        {"market": "Buy", "news": "Overweight", "bull": "Overweight", "bear": "Sell", "neutral": "Underweight", "pm": "Hold"},
+    )
+    item = repo.get_item(session.id, "028050")
+    assert (item.agents_bullish, item.agents_bearish) == (3, 2)
+    listed = {i.code: i for i in repo.items(session.id)}["028050"]
+    assert (listed.agents_bullish, listed.agents_bearish) == (3, 2)
+
+
+def test_all_hold_is_zero_and_zero_not_empty(repo):
+    session = seeded(repo)
+    repo.save_agent_ratings(session.id, "028050", {"bull": "Hold", "bear": "Hold"})
+    item = repo.get_item(session.id, "028050")
+    assert (item.agents_bullish, item.agents_bearish) == (0, 0)
+
+
+def test_with_no_saved_rating_the_counts_are_empty_not_zero(repo):
+    session = seeded(repo)
+    repo.mark_done(session.id, "028050", decision="Hold", score=None, agents_rated=0, agents_total=10)
+    item = repo.get_item(session.id, "028050")
+    assert (item.agents_bullish, item.agents_bearish) == (None, None)
+
+
+def test_the_counts_stay_inside_their_session(repo):
+    first, second = seeded(repo), seeded(repo)
+    repo.save_agent_ratings(first.id, "028050", {"bull": "Buy"})
+    item = repo.get_item(second.id, "028050")
+    assert (item.agents_bullish, item.agents_bearish) == (None, None)
+
+
 # --- 목록을 만드는 중인 세션 (#56) ---
 
 def _building(repo, as_of=date(2026, 11, 5)):

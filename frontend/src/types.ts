@@ -69,6 +69,8 @@ export interface Item {
   score: number | null;
   agents_rated: number;
   agents_total: number;
+  agents_bullish: number | null; // 강세(매수·비중 확대) 등급을 낸 에이전트 수. 등급을 하나도 읽지 못했으면 null
+  agents_bearish: number | null; // 약세(비중 축소·매도) 등급을 낸 에이전트 수. 등급을 하나도 읽지 못했으면 null
   rank: number | null;
 }
 

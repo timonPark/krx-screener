@@ -1,4 +1,4 @@
-"""보고서의 종목별 결과 표: 순위 순으로 종목명·종목코드·최종 등급·평가점수를 싣는다 (마크다운과 HTML).
+"""보고서의 종목별 결과 표: 순위 순으로 종목명·종목코드·최종 등급·평가점수·강세/약세 에이전트 수를 싣는다 (마크다운과 HTML).
 
 표는 정리할 때 매긴 순위(``rank``)를 따른다. 순위가 없는 종목(실패, 점수 없음, 정리 뒤에 끝난 종목)은 표에서 빼고 몇 개 뺐는지 적는다.
 """
@@ -26,11 +26,11 @@ def test_the_markdown_report_lists_every_ranked_stock_in_rank_order(client, repo
     organize(client, session.id)
     rows = stock_rows(report(client, session.id).text)
 
-    # 순위 · 종목명 · 종목코드 · 최종 등급 · 평가점수 (순번 순이 아니라 순위 순)
+    # 순위 · 종목명 · 종목코드 · 최종 등급 · 평가점수 · 강세/약세 (순번 순이 아니라 순위 순). 에이전트 등급을 저장하지 않은 종목은 비어 있다
     assert rows == [
-        ["1", "종목2", "000002", "보유", "+0.90"],
-        ["2", "종목1", "000001", "보유", "+0.10"],
-        ["3", "종목3", "000003", "비중 축소", "-0.40"],
+        ["1", "종목2", "000002", "보유", "+0.90", "—"],
+        ["2", "종목1", "000001", "보유", "+0.10", "—"],
+        ["3", "종목3", "000003", "비중 축소", "-0.40", "—"],
     ]
 
 
@@ -38,7 +38,7 @@ def test_the_table_has_the_requested_columns_and_states_the_score_scale(client, 
     session = make(repo, SCRAMBLED, STATS)
     organize(client, session.id)
     body = report(client, session.id).text
-    assert "| 순위 | 종목 | 코드 | 최종 등급 | 평가점수 |" in body
+    assert "| 순위 | 종목 | 코드 | 최종 등급 | 평가점수 | 강세 / 약세 |" in body
     section = body.split("## 종목별 결과")[1]
     assert "저장값(−2 ~ +2)" in section  # 화면은 100 배로 보이므로 보고서의 스케일을 밝힌다
 
@@ -86,6 +86,28 @@ def test_the_decision_shows_in_korean_and_an_unreadable_one_stays_review(client,
     assert [r[3] for r in rows] == ["보유", "REVIEW"]
 
 
+SPLIT = {"market": "Buy", "news": "Buy", "bull": "Buy", "bear": "Sell", "neutral": "Sell", "conservative": "Sell"}  # 평균 0, 3 대 3
+AGREED = {"market": "Hold", "news": "Hold", "bull": "Hold", "bear": "Hold", "neutral": "Hold", "conservative": "Hold"}  # 평균 0, 모두 보유
+
+
+def test_the_same_score_shows_whether_the_agents_agreed_or_split(client, repo):
+    session = make(repo, [(1, "26", "건설", 0.0), (2, "26", "건설", 0.0)], STATS)
+    repo.save_agent_ratings(session.id, "000001", SPLIT)
+    repo.save_agent_ratings(session.id, "000002", AGREED)
+    organize(client, session.id)
+    rows = stock_rows(report(client, session.id).text)
+    assert [(r[1], r[4], r[5]) for r in rows] == [("종목1", "+0.00", "3 / 3"), ("종목2", "+0.00", "0 / 0")]
+
+
+def test_the_basis_section_explains_the_bullish_and_bearish_counts(client, repo):
+    session = make(repo, [(1, "26", "건설", 0.0)], STATS)
+    organize(client, session.id)
+    basis = report(client, session.id).text.split("## 후보와 점수의 기준")[1].split("\n## ")[0]
+    assert "강세 / 약세" in basis
+    assert "매수·비중 확대" in basis and "비중 축소·매도" in basis
+    assert "순위" in basis and "바꾸지 않" in basis  # 표시만 한다
+
+
 # --- HTML 보고서 ---
 
 
@@ -101,6 +123,16 @@ def test_the_html_report_has_the_same_table(client, repo):
     assert "보유" in section and "비중 축소" in section
     # 등급은 화면과 같은 색 배지로 보인다
     assert 'class="grade g-hold"' in section and 'class="grade g-underweight"' in section
+    assert "강세 / 약세" in section
+
+
+def test_the_html_table_shows_the_bullish_and_bearish_counts(client, repo):
+    session = make(repo, [(1, "26", "건설", 0.0), (2, "26", "건설", 0.0)], STATS)
+    repo.save_agent_ratings(session.id, "000001", SPLIT)
+    organize(client, session.id)
+    section = report(client, session.id, format="html").text.split("종목별 결과")[1]
+    assert '<td class="r">3 / 3</td>' in section
+    assert '<td class="r">—</td>' in section  # 등급을 저장하지 않은 종목은 비어 있다
 
 
 def test_a_stock_name_with_markup_cannot_inject_html_into_the_table(client, repo):

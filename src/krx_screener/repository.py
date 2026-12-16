@@ -19,6 +19,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from krx_screener import summary
+from krx_screener.scoring import BEARISH, BULLISH
 
 STATES = ("pending", "running", "done", "failed")
 
@@ -91,6 +92,9 @@ class Item:
     agents_rated: int = 0
     agents_total: int = 0
     rank: int | None = None
+    # 저장된 에이전트별 등급에서 조회할 때 센다 (칼럼이 아니다, #92). 등급을 하나도 저장하지 않은 종목은 None (0 으로 채우지 않는다)
+    agents_bullish: int | None = None
+    agents_bearish: int | None = None
 
 
 # 목록을 만들 때 넣는 칼럼 (처리 결과 칼럼은 기본값으로 시작한다)
@@ -99,7 +103,20 @@ _LISTED = (
     "foreign_net_5d", "institution_net_5d", "sector_code", "sector_name", "description",
     "is_caution", "is_foreign",
 )
-_ITEM_COLUMNS = ", ".join(f.name for f in fields(Item))
+
+
+def _agent_count(ratings: tuple[str, ...]) -> str:
+    """종목의 에이전트별 등급 중 ``ratings`` 인 것의 수. 저장한 등급이 없으면 NULL 이다."""
+    values = ", ".join(f"'{r}'" for r in ratings)  # 코드 안의 고정값(scoring)이라 사용자 입력이 들어가지 않는다
+    return (
+        "(SELECT CASE WHEN count(*) = 0 THEN NULL ELSE count(*) FILTER (WHERE r.rating IN ("
+        + values
+        + ")) END FROM item_agent_ratings r WHERE r.session_id = session_items.session_id AND r.code = session_items.code)"
+    )
+
+
+_COUNTED = {"agents_bullish": _agent_count(BULLISH), "agents_bearish": _agent_count(BEARISH)}
+_ITEM_COLUMNS = ", ".join(f"{_COUNTED[f.name]} AS {f.name}" if f.name in _COUNTED else f.name for f in fields(Item))
 _SESSION_SQL = (
     "SELECT s.id, s.as_of, s.created_at, s.ranked_at, s.source, "
     "s.build_state, s.build_stage, s.build_done, s.build_total, s.build_error, s.criteria, "

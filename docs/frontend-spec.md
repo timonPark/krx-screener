@@ -243,6 +243,7 @@
   "analyzed_at": "2026-11-06T01:20:00Z", "error_message": "",
   "report_id": "028050_20261106_172435",       // 7장: 보고서 번호. 없으면 빈 문자열
   "decision_label": "보유", "score": 0.3, "agents_rated": 10, "agents_total": 10,
+  "agents_bullish": 3, "agents_bearish": 2,    // 강세·약세 등급을 낸 에이전트 수. 등급을 하나도 못 읽으면 null (화면 표시는 #96)
   "rank": null                                  // 정리 전 null
 }
 ```

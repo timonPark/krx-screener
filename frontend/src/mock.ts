@@ -83,7 +83,8 @@ function makeSession(asOf: string, seeded: boolean, criteria: Criteria | null = 
       sector_code: '', sector_name: r[9], description: r[10],
       is_caution: false, is_foreign: false,
       state: 'pending', analyzed_at: null, error_message: '', report_id: '',
-      decision_label: '', score: null, agents_rated: 0, agents_total: 0, rank: null,
+      decision_label: '', score: null, agents_rated: 0, agents_total: 0,
+      agents_bullish: null, agents_bearish: null, rank: null,
       _result: r[11],
     };
     if (seeded && i < 3) finish(item, SEEDED_STAMPS[i]);
