@@ -246,7 +246,14 @@ function scoreCell(it: Item): string {
   const cls: string = s > 0 ? 'pos' : s < 0 ? 'neg' : '';
   return `<div class="score"><span class="num score-val ${cls}">${fmtScore(s)}</span>`
     + `<span class="score-bar" aria-hidden="true">${w ? `<span class="${cls}" style="width:${w}px"></span>` : ''}</span></div>`
-    + `<div class="tiny">에이전트 <span class="num">${it.agents_rated}/${it.agents_total}</span></div>`;
+    + `<div class="tiny">에이전트 <span class="num">${it.agents_rated}/${it.agents_total}</span>${splitText(it)}</div>`;
+}
+
+// 강세·약세 에이전트 수 (#96). 같은 평가점수라도 의견이 갈린 종목(3 · 3)과 모두 보유인 종목(0 · 0)을 구별한다.
+// 등급을 하나도 읽지 못해 null 이면 보이지 않는다 (0 · 0 으로 채우지 않는다)
+function splitText(it: Item): string {
+  if (it.agents_bullish == null || it.agents_bearish == null) return '';
+  return ` · 강세 <span class="num">${it.agents_bullish}</span> · 약세 <span class="num">${it.agents_bearish}</span>`;
 }
 
 function statusSub(it: Item): string {
