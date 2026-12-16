@@ -1,6 +1,6 @@
 # 2026-12-16 #106 이슈 등록 절차
 
-상위 에픽 #100 (공통 하네스의 작업 절차 이식). 원본: `timonPark/issue-harness` `ko` 브랜치 `docs/issue-workflow/registration.md` ("초안 점검", "처음 보는 눈", 하위 이슈 양식, 본문 쓰는 법).
+상위 에픽 #100 (공통 하네스의 작업 절차 이식). PR #112 (`risk:low`). 원본: `timonPark/issue-harness` `ko` 브랜치 `docs/issue-workflow/registration.md` ("초안 점검", "처음 보는 눈", 하위 이슈 양식, 본문 쓰는 법).
 
 ## 수행한 변경
 
