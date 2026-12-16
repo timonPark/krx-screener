@@ -1,6 +1,6 @@
 # 2026-12-16 #96 화면: 평가점수 옆에 강세 / 약세 에이전트 수
 
-상위 에픽 #95. 선행 #92 (응답 필드 `agents_bullish`·`agents_bearish`).
+상위 에픽 #95. PR #113 (`risk:low`). 선행 #92 (응답 필드 `agents_bullish`·`agents_bearish`).
 
 ## 검토 (작업 전)
 
