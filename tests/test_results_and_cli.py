@@ -247,3 +247,12 @@ def test_run_command_fills_the_queues_net_buying_for_any_flow_window(tmp_path, f
         "JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' ORDER BY i.code"
     ).fetchall()
     assert rows == [("000010", 300, 150), ("000020", 300, 150), ("0126Z0", 300, 150)]  # 하루 +100·+50 × 3일
+
+
+def test_universe_command_counts_kinds_from_the_listing_it_is_given(tmp_path):
+    listing = make_listing([{"Code": "000010", "Name": "통과전자"}, {"Code": "000025", "Name": "통과화학우"}])
+    deps = cli.CliDeps(externals=lambda config: make_externals(tmp_path, listing=lambda: listing), today=lambda: TODAY)
+    result = CliRunner().invoke(cli.app, ["universe"], obj=deps)
+    assert result.exit_code == 0, result.output
+    assert "전종목 2개" in result.output
+    assert "우선주" in result.output

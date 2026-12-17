@@ -458,3 +458,35 @@ def test_registering_from_the_candidates_file_reads_net_buying_for_the_runs_flow
         "JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' AND i.code = '000010'"
     ).fetchone()
     assert row == (300, 150)
+
+
+def _candidates_file(tmp_path, header, row, run_json):
+    day = tmp_path / "results" / DATE
+    day.mkdir(parents=True)
+    with (day / "candidates.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(header)
+        writer.writerow(row)
+    (day / "run.json").write_text(run_json, encoding="utf-8")
+
+
+def _queued_net_buying(queue_db):
+    return queue_db.execute(
+        "SELECT i.foreign_net_5d, i.institution_net_5d FROM session_items i "
+        "JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' AND i.code = '000010'"
+    ).fetchone()
+
+
+def test_net_buying_stays_empty_when_the_runs_flow_window_has_no_matching_column(tmp_path, server, queue_db):
+    # run.json 은 3일인데 후보 파일에 3일 칸이 없으면 다른 기간(5일) 값으로 채우지 않는다
+    _candidates_file(tmp_path, ["code", "name", "flow_status", "foreign_net_5d", "institution_net_5d"],
+                     ["000010", "가나다전자", "양호", 500, 250], '{"flow": {"window_days": 3}}')
+    assert _analyze(tmp_path, "--count", "1", "--dry-run").exit_code == 0
+    assert _queued_net_buying(queue_db) == (None, None)
+
+
+def test_a_broken_run_json_falls_back_to_the_old_five_day_columns(tmp_path, server, queue_db):
+    _candidates_file(tmp_path, ["code", "name", "flow_status", "foreign_net_5d", "institution_net_5d"],
+                     ["000010", "가나다전자", "양호", 500, 250], "{not json")
+    assert _analyze(tmp_path, "--count", "1", "--dry-run").exit_code == 0
+    assert _queued_net_buying(queue_db) == (500, 250)

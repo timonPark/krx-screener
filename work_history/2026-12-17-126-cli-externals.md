@@ -41,7 +41,7 @@
 
 이번에 돌린 결과:
 
-- **시작 전 테스트를 이 브랜치에서 따로 돌리지 않았다** (`refactor` 절차의 첫 단계를 빠뜨림). 기록에 따르면 바로 전 #125 브랜치(지금 `main` 과 같은 코드)에서 2026-12-17 전체 1602 passed (`2026-12-17-125-breadth.md`).
+- **시작 전 테스트를 이 브랜치에서 따로 돌리지 않았다** (`refactor` 절차의 첫 단계를 빠뜨림, 코드 리뷰 지적 1). 기록에 따르면 바로 전 #125 브랜치(지금 `main` 과 같은 코드)에서 2026-12-17 전체 1602 passed (`2026-12-17-125-breadth.md`). 리뷰 뒤 대신 `main`(9435bd0)을 임시 작업 트리로 받아 테스트 DB 로 전체를 돌림: **1539 passed, 63 skipped** — 건너뛴 63개는 임시 작업 트리에 `npm ci` 를 하지 않아 화면 빌드가 안 되는 테스트다 (통과로 치지 않는다). 처음 두 번은 명령 조합이 잘못돼 "no tests ran" 이었다 (원인은 끝까지 확인하지 않음).
 - `CliDeps` 주입과 테스트 픽스처를 바꾼 뒤: 명령줄·서버 테스트 99 passed. `grep -rn "setattr(cli" tests/` → 0줄 (`setattr(uni` 도 0줄).
 - 새 테스트 2개를 먼저 쓰고 실패 확인: 둘 다 순매수 합계가 `(None, None)`.
 - 목록 뽑기를 합친 뒤 전체 `pytest`: 1 failed (`test_queue_commands.py::test_the_queue_is_a_cli_session_with_the_candidate_values_the_screen_can_show` — `run.json` 없는 후보 파일의 `foreign_net_5d` 가 빈 값). 위 "틀린 설명"을 바로잡아 `run.json` 에 기간이 없으면 5 로 읽게 한 뒤 **1604 passed, skipped 없음**.
@@ -53,7 +53,36 @@
   - 명령줄 출력: 결과 폴더 경로 한 줄만 다름.
 - 못 한 것: 대기열 등록까지 실제 DB 로 돌리지 않았다 (사용자 DB 변경이라 묻지 않고 하지 않음. 테스트 DB 로는 확인). 수급이 읽히는 기준일(최근 10거래일)로는 돌리지 않았다 (캐시가 없어 전종목 시세를 새로 받아야 함).
 
+## 코드 리뷰
+
+| 리뷰어 | 모델 | 걸린 시간 |
+|---|---|---|
+| 새 서브에이전트 (대화를 모름, 읽기만) | Claude Opus 5.5 | 약 2분 34초 |
+
+높음·중간 없음. 쿼터 경로(`--dry-run` → 잠금 → 확인 → 건강 확인 → 보내기 순서), 기존 등급 유지, 빈 값, 종목코드, 웹 목록 뽑기 결과·진행 보고·전종목 수치, `filter` 가 웹에 새지 않음(기존 `test_weak_stocks_are_not_removed_even_if_the_config_says_filter`), 후보 0개를 코드로 확인했다는 보고.
+
+| 파일:줄 | 지적 | 판정 | 확인한 것 / 부적합 이유 |
+|---|---|---|---|
+| 이 기록 "검증 결과" | 완료 조건 1(시작 전 테스트) 미충족 | 적합 — 되돌릴 수 없어 대신 `main` 기준선을 돌리고 PR "못 한 것"에 적음 | 위 "검증 결과" 첫 줄 |
+| `tests/test_analyze_command.py:71-76` 등 | `make_externals` 로 감쌌지만 안의 가짜는 파일마다 따로 (`FakeClient`, `fetch`/`naver`, `FakeFetch`) — 완료 조건 2 를 글자 그대로는 못 채움 | 적합 — PR 에 밝힘, 코드는 그대로 | 공통 가짜(`FakeAnalysisServer` 등)로 바꾸면 기존 테스트의 준비·단언(`srv.started` 등)을 고쳐야 해 `refactor` 의 "단언 불변"과 충돌. #127 이 명령줄 `analyze` 를 `FakeAnalysisServer` 로 검증할 때 바꾼다 (핸드오프) |
+| `src/krx_screener/cli.py:118-129` | `universe` 를 부르는 테스트 없음 (`externals(None)` 의 유일한 경로) | 적합 — 반영 | `test_universe_command_counts_kinds_from_the_listing_it_is_given`. `universe` 의 목록을 `.head(0)` 으로 깨면 FAILED, 되돌린 뒤 `cmp` 같음 |
+| `src/krx_screener/cli.py:369-379` | `_flow_window` 의 두 경우(기간과 칸 불일치, 깨진 `run.json`) 테스트 없음. `true` 를 1 로 받음 | 적합 — 반영 | `test_net_buying_stays_empty_when_the_runs_flow_window_has_no_matching_column` (`item_from_row` 가 없는 칸 대신 5일 칸을 읽게 깨면 FAILED), `test_a_broken_run_json_falls_back_to_the_old_five_day_columns` (깨진 JSON 에서 `None` 을 돌려주게 깨면 FAILED). 되돌린 뒤 `cmp` 같음. `bool` 은 기간으로 받지 않게 함 |
+| `src/krx_screener/listing.py:58-80`, `cli._entries` | #93 이 열을 붙이면 `item_from_row`·`Item`·`QueueEntry`·`_entries`·`enqueue` SQL 다섯 곳 | 적합 — 핸드오프에 적음 | 이 이슈 완료 조건(칸 옮기기만)에는 어긋나지 않음 |
+| `src/krx_screener/listing.py:108-127` | `attach_flow` 가 받은 `result` 를 바꾼다는 주의가 짧음 | 적합 — 반영 | 독스트링에 "넘겨받은 `result` 를 그 자리에서 바꾼다 … `universe_stats` 는 부르기 전에 센다" |
+
+반영한 뒤 다시 돌림: `ruff` 통과, 전체 `pytest`(테스트 DB) **1607 passed**, skipped 없음.
+
+## 회고
+
+없음 — 테스트 DB 켜는 법은 #125 회고 1 에 이미 제안했다.
+
+올리지 않는 것:
+- 시작 전 테스트를 빠뜨림: 질문 2 — `docs/workflow.md` "브랜치 종류별 절차" `refactor` 에 적혀 있다. 내 실수라 실수 문제집에 쌓는다 (6).
+- 결정을 물으며 "지금처럼 빈 값"이라고 사실과 다르게 설명함: 질문 2 — 묻기 전에 코드를 확인했으면 생기지 않았다. 실수 문제집 7.
+
 ## 다음 작업 핸드오프
 
 - 에픽 #124 다음: #127 (한 종목 처리 순서). 시작할 때 본문의 "결정할 것" 2개(끝난 분석을 찾을 종목 상태와 웹 경로, `--redo` 에서 찾지 않는 대상)를 추천과 함께 묻는다. 이번에 만든 `CliDeps` 로 명령줄 `analyze` 를 `tests/fakes.py` 의 가짜 분석 서버로 검증할 수 있다.
-- #126 본문 "결정할 것"의 "`run.json` 이 없으면 지금처럼 빈 값"은 틀린 설명이었다 (위). 이슈에 댓글로 남긴다.
+- #126 본문 "결정할 것"의 "`run.json` 이 없으면 지금처럼 빈 값"은 틀린 설명이었다 (위). 이슈에 댓글로 남겼다.
+- #127: 명령줄 `analyze` 테스트의 가짜 분석 서버를 `tests/fakes.py` 의 `FakeAnalysisServer` 로 바꿀 때 `tests/test_analyze_command.py` 의 `server` 픽스처(`analysis=FakeClient(...)`)를 고친다. `CliDeps.externals` 의 모양은 그대로 쓴다.
+- #93: 표시 열을 붙이면 `listing.item_from_row`·`repository.Item`·`analysis_queue.QueueEntry`·`cli._entries`·`AnalysisQueue.enqueue` 의 SQL 을 함께 고친다 (코드 리뷰 지적).

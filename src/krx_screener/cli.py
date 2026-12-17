@@ -376,7 +376,8 @@ def _flow_window(out_dir: Path) -> int:
         window = (info.get("flow") or {}).get("window_days")
     except (OSError, ValueError, AttributeError):
         return _LEGACY_FLOW_WINDOW
-    return window if isinstance(window, int) and window > 0 else _LEGACY_FLOW_WINDOW
+    is_days = isinstance(window, int) and not isinstance(window, bool) and window > 0
+    return window if is_days else _LEGACY_FLOW_WINDOW
 
 
 def _register(queue: AnalysisQueue, trade_date: str, items: list[Item], out_dir: Path) -> int:
