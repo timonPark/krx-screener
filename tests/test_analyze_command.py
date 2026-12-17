@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from krx_screener import cli
 from krx_screener import server as web
-from krx_screener.analysis import DONE, FAILED, AnalysisError, AnalysisOutcome
+from krx_screener.analysis import DONE, FAILED, AnalysisError, AnalysisOutcome, FinishedReport
 from krx_screener.analysis_queue import AnalysisQueue
 from krx_screener.results import load_done_analysis, write_analysis
 
@@ -32,6 +32,7 @@ class _Server:
         self.health_error = False
         self.running: dict[tuple[str, str], str] = {}  # (종목코드, 기준일) → 서버에서 아직 도는 분석의 run_id
         self.on_snapshot = None  # 분석 도중에 호출된다 (진행 상태를 DB 에서 들여다보는 테스트용)
+        self.finished: dict[str, FinishedReport] = {}  # 종목코드 → 서버에 이미 끝난 분석의 보고서 (#75·#127)
 
 
 # 명령에 넘기는 가짜 (server 가 채운다). 명령은 `obj` 로 받는다 (cli.CliDeps)
@@ -52,6 +53,9 @@ def server(monkeypatch):
 
         def find_running(self, ticker, trade_date):
             return srv.running.get((ticker, trade_date))  # 서버에 이미 도는 분석 (#70)
+
+        def find_finished_report(self, ticker, trade_date):
+            return srv.finished.get(ticker)  # 서버에 이미 끝난 분석 (#75·#127)
 
         def start(self, ticker, trade_date, effort):
             srv.started.append((ticker, trade_date, effort))
@@ -490,3 +494,61 @@ def test_a_broken_run_json_falls_back_to_the_old_five_day_columns(tmp_path, serv
                      ["000010", "가나다전자", "양호", 500, 250], "{not json")
     assert _analyze(tmp_path, "--count", "1", "--dry-run").exit_code == 0
     assert _queued_net_buying(queue_db) == (500, 250)
+
+
+# 보내기 전에 서버의 끝난 분석을 먼저 찾는다 (#127): 한 번이라도 보낸 적이 있는 종목(실패·처리 중에 끊김)만.
+# --redo 로 다시 보내는 끝난 종목은 찾지 않는다 (2026-12-17 사용자 결정)
+
+_REPORT = FinishedReport(report_id="000010_20261105_090000", decision="Overweight", agent_ratings={"market": "Buy"})
+
+
+def test_a_failed_stock_takes_the_servers_finished_analysis_instead_of_sending_again(tmp_path, server, queue_db):
+    day = _make_results(tmp_path / "results")
+    server.errors.add("000010")
+    _analyze(tmp_path, "--count", "1", "--yes")  # 실패 (서버에서는 끝까지 돌아 보고서가 남았다)
+    server.finished["000010"] = _REPORT
+    result = _analyze(tmp_path, "--count", "1", "--yes")
+    assert result.exit_code == 0, result.output
+    assert server.started == [("000010", DATE, "low")]  # 처음 한 번만 보냈다 (쿼터를 다시 쓰지 않음)
+    row = _db_rows(queue_db)["000010"]
+    assert (row.state, row.decision) == ("done", "Overweight")
+    assert "Overweight" in (day / "analysis.csv").read_text(encoding="utf-8-sig")
+    assert "서버에 끝난 분석을 가져옴" in _flat(result)
+
+
+def test_an_interrupted_stock_takes_the_servers_finished_analysis(tmp_path, server, queue_db):
+    _make_results(tmp_path / "results")
+    _analyze(tmp_path, "--count", "1", "--dry-run")  # 대기열에 넣기만
+    AnalysisQueue(queue_db).mark_running(DATE, "000010")  # 처리하다 끊긴 상태
+    server.finished["000010"] = _REPORT
+    assert _analyze(tmp_path, "--count", "1", "--yes").exit_code == 0
+    assert server.started == []
+    assert _db_rows(queue_db)["000010"].decision == "Overweight"
+
+
+def test_a_waiting_stock_never_sent_does_not_look_for_a_finished_analysis(tmp_path, server, queue_db):
+    _make_results(tmp_path / "results")
+    server.finished["000010"] = _REPORT  # 다른 세션이 분석한 결과가 서버에 있어도 끌어오지 않는다
+    assert _analyze(tmp_path, "--count", "1", "--yes").exit_code == 0
+    assert server.started == [("000010", DATE, "low")]
+    assert _db_rows(queue_db)["000010"].decision == "Buy"
+
+
+def test_redo_of_a_finished_stock_sends_again_even_if_the_server_has_a_finished_analysis(tmp_path, server, queue_db):
+    _make_results(tmp_path / "results")
+    _analyze(tmp_path, "--count", "1", "--yes")
+    server.finished["000010"] = _REPORT
+    server.decisions["000010"] = "Sell"
+    assert _analyze(tmp_path, "--count", "1", "--yes", "--redo").exit_code == 0
+    assert server.started == [("000010", DATE, "low")] * 2
+    assert _db_rows(queue_db)["000010"].decision == "Sell"
+
+
+def test_redo_still_takes_the_finished_analysis_of_a_failed_stock_in_the_range(tmp_path, server, queue_db):
+    _make_results(tmp_path / "results")
+    server.errors.add("000010")
+    _analyze(tmp_path, "--count", "1", "--yes")
+    server.finished["000010"] = _REPORT
+    assert _analyze(tmp_path, "--count", "1", "--yes", "--redo").exit_code == 0
+    assert server.started == [("000010", DATE, "low")]  # 실패한 종목은 --redo 여도 끝난 분석을 먼저 찾는다
+    assert _db_rows(queue_db)["000010"].decision == "Overweight"

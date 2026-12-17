@@ -29,7 +29,6 @@ from krx_screener.analysis import (
     AnalysisError,
     AnalysisOutcome,
     rating_label,
-    run_one,
     server_accepts,
 )
 from krx_screener.analysis_queue import PENDING, AnalysisQueue, QueueEntry, QueueRow
@@ -51,6 +50,7 @@ from krx_screener.outcomes import (
 )
 from krx_screener.outcomes import PENDING as PENDING_OUTCOME
 from krx_screener.prices import PriceFetchError, PriceStore
+from krx_screener.processing import RECOVERED_MESSAGE
 from krx_screener.repository import Item, Session, SessionRepository
 from krx_screener.results import load_done_analysis, write_analysis, write_results
 from krx_screener.screen import condition_names, lookback_days
@@ -342,6 +342,8 @@ def _is_date(text: str) -> bool:
 
 # analyze 가 보내는 종목의 상태 (대기, 처리 중에 끊긴 것, 이전 시도 실패)
 _NOT_FINISHED = {"pending", "running", "failed"}
+# 한 번이라도 서버에 보낸 적이 있는 상태. 보내기 전에 서버의 끝난 분석을 먼저 찾는다 (대기 종목은 찾지 않는다, #127)
+_SENT_BEFORE = {"running", "failed"}
 
 
 def _entries(items: list[Item]) -> list[QueueEntry]:
@@ -518,28 +520,21 @@ def analyze(
         interrupted = False
         for index, (row, action) in enumerate(plan, start=1):
             if action == "send":
-                if row.state != DONE:
-                    queue.mark_running(trade_date, row.code)  # 다시 분석(--redo)하는 끝난 종목은 끝난 채로 둔다 (실패해도 등급 유지)
+                redo_done = row.state == DONE  # --redo 로 다시 보내는 끝난 종목: 끝난 채로 두고, 실패해도 등급 유지
                 try:
-                    outcome = run_one(
-                        client,
-                        row.code,
-                        row.name,
-                        trade_date,
-                        config.analysis.effort,
-                        config.analysis.timeout_seconds,
-                        config.analysis.poll_interval_seconds,
+                    # 웹 처리와 같은 순서. 한 번이라도 보낸 적이 있는 종목(실패·처리 중에 끊김)은 서버의 끝난 분석을 먼저 찾는다 (#127)
+                    outcome = queue.process(
+                        trade_date, row.code, row.name, client, config.analysis, state_log_root,
+                        recover=row.state in _SENT_BEFORE, redo_done=redo_done,
                     )
                 except KeyboardInterrupt:
                     interrupted = True
                     break
-                if row.state == DONE and outcome.status != DONE:
-                    # 다시 분석하다 실패했다고 이미 있는 등급을 지우지 않는다.
+                if redo_done and outcome.status != DONE:
                     note = f"재분석 실패, 기존 등급 유지 ({outcome.elapsed_seconds:.0f}초)"
                 else:
-                    queue.record(trade_date, outcome, state_log_root=state_log_root)  # 끝나는 즉시 DB 에 적는다
-                    write_analysis(out_dir, queue.all_outcomes(trade_date))
-                    note = f"{outcome.elapsed_seconds:.0f}초"
+                    write_analysis(out_dir, queue.all_outcomes(trade_date))  # 끝나는 즉시 DB 에 적었다
+                    note = outcome.message if outcome.message == RECOVERED_MESSAGE else f"{outcome.elapsed_seconds:.0f}초"
             else:
                 outcome = row.to_outcome()
                 note = "재사용" if action == "reuse" else "보내지 않음"

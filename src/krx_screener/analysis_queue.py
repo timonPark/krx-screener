@@ -34,8 +34,9 @@ from krx_screener.analysis import (
     server_accepts,
     skipped_outcome,
 )
+from krx_screener.config import AnalysisConfig
 from krx_screener.flow import STATUS_LABELS
-from krx_screener.processing import finish_item
+from krx_screener.processing import finish_item, process_item
 from krx_screener.repository import NotFoundError, SessionRepository
 
 PENDING = "pending"
@@ -268,6 +269,24 @@ class AnalysisQueue:
 
     def mark_running(self, as_of: str, code: str) -> None:
         self._repo.mark_running(self._require_session(as_of), code)
+
+    def process(
+        self,
+        as_of: str,
+        code: str,
+        name: str,
+        analysis,
+        cfg: AnalysisConfig,
+        state_log_root: Path,
+        *,
+        recover: bool,
+        redo_done: bool = False,
+    ) -> AnalysisOutcome:
+        """종목 하나를 웹 처리와 같은 순서로 처리하고 결과를 적는다 (``processing.process_item``, #127)."""
+        return process_item(
+            self._conn, self._repo, analysis, self._require_session(as_of), code, name, date.fromisoformat(as_of), cfg,
+            state_log_root, recover=recover, redo_done=redo_done,
+        )
 
     def record(self, as_of: str, outcome: AnalysisOutcome, *, state_log_root: Path) -> None:
         """분석 결과를 적는다. 끝났으면 웹 처리와 같게 에이전트별 등급·점수·보고서 번호까지 저장하고,
