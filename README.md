@@ -114,7 +114,8 @@ export KRX_SCREENER_DATABASE_URL=postgresql://krx:krx@127.0.0.1:5433/krx_screene
 | [docs/adr/0001-postgres-analysis-queue.md](docs/adr/0001-postgres-analysis-queue.md) | 저장소를 PostgreSQL 로 정한 결정 |
 | [GLOSSARY.md](GLOSSARY.md) | 용어집 |
 | [CLAUDE.md](CLAUDE.md) | 작업 방식과 설계 제약 |
-| [docs/workflow.md](docs/workflow.md) | 이슈 작업 절차 (이슈 등록, 작업 전 검토, 실제로 확인하기, 코드 리뷰, PR 확인 받기, 머지와 마무리, 구조 점검, 회고) |
+| [docs/workflow.md](docs/workflow.md) | 이슈 작업 절차 (이슈 등록, 작업 전 검토, 조사 이슈, 실제로 확인하기, 코드 리뷰, PR 확인 받기, 머지와 마무리, 구조 점검, 회고) |
+| [docs/unconfirmed.md](docs/unconfirmed.md) | 확인하지 못한 사실 (조사 이슈가 고친다) |
 | `work_history/` | 작업마다 남긴 기록 (변경·결정·검증·다음 작업) |
 
 ## 읽을 때 주의
