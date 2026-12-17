@@ -16,16 +16,18 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 from krx_screener import universe
 from krx_screener.config import Config
 from krx_screener.externals import Externals
-from krx_screener.flow import fetch_flow
+from krx_screener.flow import STATUS_LABELS, UNCONFIRMED, apply_flow
 from krx_screener.prices import PriceStore
 from krx_screener.repository import Item
 from krx_screener.screen import ScreenResult, lookback_days, map_with_progress, run_screen
@@ -39,42 +41,96 @@ def _no_progress(stage: str, done: int, total: int) -> None:
     pass
 
 
-def _to_item(seq: int, row: dict[str, Any]) -> Item:
+_FLOW_CODE_BY_LABEL = {label: code for code, label in STATUS_LABELS.items()}  # 수급 상태: 한국어 표기 → 저장값
+
+
+def _value(row: Mapping[str, Any], name: str) -> Any:
+    """후보 표 한 줄의 값. 칸이 없거나 비어 있으면 None (지어내지 않는다)."""
+    value = row.get(name)
+    return None if value is None or pd.isna(value) else value
+
+
+def _whole(row: Mapping[str, Any], name: str) -> int | None:
+    value = _value(row, name)
+    return None if value is None else int(round(float(value)))
+
+
+def item_from_row(seq: int, row: Mapping[str, Any], window: int | None) -> Item:
+    """후보 표(1단계 결과에 수급 칸을 붙인 것, 또는 그것을 저장한 ``candidates.csv``)의 한 줄을 세션 종목으로.
+
+    웹 목록 뽑기와 명령줄(``run``, ``analyze`` 의 후보 파일 등록)이 같이 쓴다. ``code``·``name`` 만 반드시 있어야 하고,
+    없는 칸은 빈 값이다. 순매수 합계는 수급 기간 ``window`` 의 칸(``foreign_net_{window}d``)에서 읽는다.
+    기간을 모르면(``None``) 빈 값으로 둔다. 수급 상태는 한국어 표기를 저장값으로 바꾸고, 모르면 ``unconfirmed``.
+    """
+    rsi = _value(row, "rsi")
     return Item(
         seq=seq,
         code=str(row["code"]),
         name=str(row["name"]),
-        market=str(row["market"]),
-        close=int(round(row["close"])),
-        avg_trading_value=int(round(row["avg_trading_value_approx"])),
-        rsi=float(row["rsi"]),
-        is_caution=bool(row["is_caution"]),
-        is_foreign=bool(row["is_foreign"]),
+        market=str(_value(row, "market") or ""),
+        close=_whole(row, "close"),
+        avg_trading_value=_whole(row, "avg_trading_value_approx"),
+        rsi=None if rsi is None else float(rsi),
+        flow_status=_FLOW_CODE_BY_LABEL.get(str(_value(row, "flow_status") or ""), UNCONFIRMED),
+        foreign_net_5d=_whole(row, f"foreign_net_{window}d") if window else None,
+        institution_net_5d=_whole(row, f"institution_net_{window}d") if window else None,
+        is_caution=bool(_value(row, "is_caution") or False),
+        is_foreign=bool(_value(row, "is_foreign") or False),
     )
 
 
-def _apply_flow(
-    items: list[Item], externals: Externals, config: Config, as_of: date, workers: int, retry_wait: float,
-    progress: Progress | None = None,
-) -> None:
-    """종목마다 수급 상태와 순매수 합계를 채운다. 읽지 못하면 ``unconfirmed`` 이고 합계는 빈 값이다.
+def classify_listing(externals: Externals, as_of: date, limit: int | None = None) -> pd.DataFrame:
+    """전종목 목록을 받아 종류를 표시한다. ``limit`` 이면 앞에서 N개만 (명령줄 점검용)."""
+    classified = universe.classify(externals.listing(), as_of)
+    return classified.head(limit).reset_index(drop=True) if limit else classified
 
-    설정의 ``flow.mode`` 와 상관없이 종목을 거르지 않는다 (스펙: 수급은 표시만 한다).
+
+def screen(
+    classified: pd.DataFrame,
+    externals: Externals,
+    config: Config,
+    as_of: date,
+    today: date,
+    *,
+    workers: int = 8,
+    cache_dir: Path | None = None,
+    refresh: bool = False,
+    retry_wait: float = 0.5,
+    progress: Callable[[int, int], None] | None = None,
+) -> ScreenResult:
+    """제외 규칙과 1단계 시세 필터. ``progress(한 개수, 전체)``."""
+    store = PriceStore(
+        externals.prices, as_of, lookback_days(config.filters), cache_dir, today=today, refresh=refresh, retry_wait=retry_wait
+    )
+    return run_screen(classified, config, as_of, store, workers=workers, progress=progress)
+
+
+def attach_flow(
+    result: ScreenResult,
+    externals: Externals,
+    config: Config,
+    as_of: date,
+    *,
+    mode: str,
+    workers: int = 8,
+    retry_wait: float = 0.5,
+    progress: Callable[[int, int], None] | None = None,
+) -> list[Item]:
+    """후보에 수급을 붙이고(``result.candidates`` 의 칸과 ``result.flow``) 순번 순서의 종목으로 돌려준다.
+
+    **넘겨받은 ``result`` 를 그 자리에서 바꾼다.** ``filter`` 면 후보가 줄어드므로, 1단계 결과로 셀 값(``universe_stats``)은 이것을 부르기 전에 센다.
+
+    읽지 못한 종목은 ``미확인``·빈 합계로 남고 빠지지 않는다. ``mode == "filter"`` 면 "약함"만 뺀다 (명령줄 ``run`` 만 쓴다.
+    웹은 늘 ``"mark"`` — 수급은 표시만 한다). ``progress(한 개수, 전체)`` 는 시작할 때 (0, 전체) 로 한 번 불린다.
     """
     window = config.flow.window_days
-    report = progress or _no_progress
-    report("flow", 0, len(items))
-    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        readings = map_with_progress(
-            pool,
-            lambda it: fetch_flow(it.code, as_of, window, externals.trend, retry_wait=retry_wait),
-            items,
-            lambda done, total: report("flow", done, total),
-        )
-    for item, reading in zip(items, readings, strict=True):
-        item.flow_status = reading.status
-        item.foreign_net_5d = reading.foreign
-        item.institution_net_5d = reading.institution
+    if progress:
+        progress(0, len(result.candidates))
+    result.candidates, result.flow = apply_flow(
+        result.candidates, mode, window, as_of, externals.trend, workers, progress, retry_wait=retry_wait
+    )
+    rows = result.candidates.to_dict("records") if not result.candidates.empty else []
+    return [item_from_row(seq, row, window) for seq, row in enumerate(rows, start=1)]
 
 
 def _read_sector(externals: Externals, code: str):
@@ -135,20 +191,14 @@ def build_items(
     """
     report = progress or _no_progress
     report("prices", 0, 0)  # 전체 개수는 제외 규칙을 적용한 뒤에야 안다
-    classified = universe.classify(externals.listing(), as_of)
-    store = PriceStore(
-        externals.prices,
-        as_of,
-        lookback_days(config.filters),
-        cache_dir,
-        today=today,
-        retry_wait=retry_wait,
+    result = screen(
+        classify_listing(externals, as_of), externals, config, as_of, today,
+        workers=workers, cache_dir=cache_dir, retry_wait=retry_wait, progress=lambda done, total: report("prices", done, total),
     )
-    result = run_screen(
-        classified, config, as_of, store, workers=workers, progress=lambda done, total: report("prices", done, total)
+    stats = universe_stats(result)  # 수급을 붙이기 전의 1단계 결과로 센다
+    items = attach_flow(
+        result, externals, config, as_of,
+        mode="mark", workers=workers, retry_wait=retry_wait, progress=lambda done, total: report("flow", done, total),
     )
-    rows = result.candidates.to_dict("records") if not result.candidates.empty else []
-    items = [_to_item(seq, row) for seq, row in enumerate(rows, start=1)]
-    _apply_flow(items, externals, config, as_of, workers, retry_wait, report)
     _apply_sector(items, externals, workers, report)
-    return items, universe_stats(result)
+    return items, stats

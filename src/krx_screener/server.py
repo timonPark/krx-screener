@@ -27,7 +27,7 @@ from pathlib import Path
 from krx_screener import db
 from krx_screener.analysis import AnalysisClient
 from krx_screener.api import Dependencies
-from krx_screener.config import load_config
+from krx_screener.config import Config, load_config
 from krx_screener.externals import Externals
 from krx_screener.flow import naver_trend
 from krx_screener.prices import fdr_fetcher
@@ -51,6 +51,21 @@ def default_state_log_root(env: Mapping[str, str] | None = None, *, home: Path |
     return (home or Path.home()) / ".tradingagents" / "logs"
 
 
+def real_externals(config: Config | None, env: Mapping[str, str] | None = None) -> Externals:
+    """실제 외부 경계. 웹(``build_dependencies``)과 명령줄이 같이 쓴다.
+
+    설정이 없으면(분석 서버를 쓰지 않는 명령, 예: ``universe``) 분석 서버 주소는 비어 있다.
+    """
+    return Externals(
+        listing=fetch_listing,
+        prices=fdr_fetcher,
+        trend=naver_trend,
+        sector=naver_sector,
+        analysis=AnalysisClient(config.analysis.base_url if config is not None else ""),
+        state_log_root=default_state_log_root(env),
+    )
+
+
 def build_dependencies(
     config_path: Path,
     *,
@@ -61,17 +76,9 @@ def build_dependencies(
 ) -> Dependencies:
     """실제 경계로 ``Dependencies`` 를 만든다. 설정 파일을 읽지 못하면 한국어 ``ConfigError``."""
     config = load_config(config_path)
-    externals = Externals(
-        listing=fetch_listing,
-        prices=fdr_fetcher,
-        trend=naver_trend,
-        sector=naver_sector,
-        analysis=AnalysisClient(config.analysis.base_url),
-        state_log_root=default_state_log_root(env),
-    )
     return Dependencies(
         connect=db.connect,
-        externals=externals,
+        externals=real_externals(config, env),
         config=config,
         cache_dir=cache_dir,
         workers=workers,
