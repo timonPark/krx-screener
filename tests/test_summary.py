@@ -5,8 +5,10 @@
 
 from datetime import date
 
+import pytest
+
 from krx_screener.repository import Item
-from krx_screener.summary import summarize
+from krx_screener.summary import Breadth, breadth, summarize
 
 AS_OF = date(2026, 11, 5)
 
@@ -182,3 +184,35 @@ def test_with_no_scored_stock_there_are_no_themes_and_no_average():
     assert themes == []
     assert (market.scored_count, market.avg_score) == (0, None)
     assert "점수가 있는 후보가 없" in market.assessment
+
+
+# 시장 폭: 저장한 전종목 수치(universe_stats)에서 이동평균선 위 비율을 한 곳에서 계산한다 (#125)
+
+
+@pytest.mark.parametrize("stats", [None, {}, {"evaluated": 0, "candidates": 3}, {"candidates": 3}])
+def test_without_whole_market_numbers_there_is_no_breadth(stats):
+    assert breadth(stats) is None
+
+
+def test_breadth_lists_the_share_above_each_moving_average_from_the_shortest():
+    stats = {
+        "evaluated": 2000,
+        "candidates": 116,
+        "fail_each": {"avg_trading_value": 1500, "above_ma120": 1500, "above_ma20": 800, "above_ma5": 400, "above_ma60": 1000},
+    }
+    assert breadth(stats) == Breadth(
+        evaluated=2000,
+        above_ma=((5, 80.0), (20, 60.0), (60, 50.0), (120, 25.0)),
+        candidates=116,
+        candidates_pct=5.8,
+    )
+
+
+def test_breadth_without_moving_average_conditions_has_only_the_candidates():
+    result = breadth({"evaluated": 400, "candidates": 10, "fail_each": {"avg_trading_value": 300}})
+    assert result == Breadth(evaluated=400, above_ma=(), candidates=10, candidates_pct=2.5)
+
+
+def test_breadth_counts_missing_candidates_as_zero_like_before():
+    result = breadth({"evaluated": 400})
+    assert result is not None and result.above_ma == () and result.candidates == 0 and result.candidates_pct == 0.0

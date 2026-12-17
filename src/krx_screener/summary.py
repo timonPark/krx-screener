@@ -132,20 +132,39 @@ def _theme(code: str, name: str, items: Sequence[Item], overall: float) -> Theme
     return ThemeSummary(code, name, len(items), avg, ratings, flows, avg_rsi, foreign, institution, text)
 
 
-def _universe_text(stats: Mapping | None) -> str:
+@dataclass(frozen=True)
+class Breadth:
+    """전종목 시장 폭: 시세를 확인한 전종목 가운데 이동평균선 위에 있는 종목과 후보 조건을 통과한 종목의 비율."""
+
+    evaluated: int  # 시세를 확인한 전종목 수
+    above_ma: tuple[tuple[int, float], ...]  # (이동평균 일수, 그 선 위 비율 %), 짧은 선부터
+    candidates: int  # 후보 조건을 모두 통과한 수
+    candidates_pct: float
+
+
+def breadth(stats: Mapping | None) -> Breadth | None:
+    """목록을 만들 때 저장한 전종목 수치(``universe_stats``)의 시장 폭. 수치가 없거나 확인한 종목이 0 이면 None.
+
+    종합 평가 문장, 보고서 표, 시장 폭 차트가 모두 이 값을 쓴다 (계산은 여기 한 곳).
+    """
     if not stats or not stats.get("evaluated"):
-        return "목록을 만들 때 전종목 수치가 저장되어 있지 않아 전종목 수치는 없습니다."
+        return None
     evaluated = int(stats["evaluated"])
     fail_each = stats.get("fail_each") or {}
-    above = [
-        f"{key.removeprefix('above_ma')}일선 위 {100 * (evaluated - fail_each[key]) / evaluated:.1f}%"
-        for key in sorted(fail_each, key=lambda k: (len(k), k))
-        if key.startswith("above_ma")
-    ]
-    head = f"전종목 가운데 시세를 확인한 {evaluated:,}개 중"
-    text = f"{head} {', '.join(above)}이고, " if above else f"{head} "
+    days = sorted(int(key.removeprefix("above_ma")) for key in fail_each if key.startswith("above_ma"))
+    above = tuple((n, 100 * (evaluated - fail_each[f"above_ma{n}"]) / evaluated) for n in days)
     candidates = int(stats.get("candidates", 0))
-    return f"{text}후보 조건을 모두 통과한 종목은 {candidates:,}개({100 * candidates / evaluated:.1f}%)입니다."
+    return Breadth(evaluated, above, candidates, 100 * candidates / evaluated)
+
+
+def _universe_text(stats: Mapping | None) -> str:
+    b = breadth(stats)
+    if b is None:
+        return "목록을 만들 때 전종목 수치가 저장되어 있지 않아 전종목 수치는 없습니다."
+    above = [f"{n}일선 위 {pct:.1f}%" for n, pct in b.above_ma]
+    head = f"전종목 가운데 시세를 확인한 {b.evaluated:,}개 중"
+    text = f"{head} {', '.join(above)}이고, " if above else f"{head} "
+    return f"{text}후보 조건을 모두 통과한 종목은 {b.candidates:,}개({b.candidates_pct:.1f}%)입니다."
 
 
 def _assessment(as_of: date, scored: int, avg: float | None, ratings: Mapping[str, int], flows: Mapping[str, int],
