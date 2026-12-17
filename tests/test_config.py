@@ -149,3 +149,28 @@ def test_missing_and_broken_files(tmp_path):
     bad.write_text("a: [unclosed", encoding="utf-8")
     with pytest.raises(ConfigError, match="YAML"):
         load_config(bad)
+
+
+def test_trend_section_is_optional_and_defaults_to_200_day_and_52_week_marks():
+    raw = _raw()
+    raw.pop("trend", None)
+    trend = parse_config(raw).trend
+    assert (trend.long_ma, trend.rising_days, trend.above_year_low_pct, trend.near_year_high_pct) == (200, 22, 25, 25)
+    assert trend.required_rows == 252
+
+
+@pytest.mark.parametrize(
+    ("trend", "message"),
+    [
+        ({"long_ma": 0}, "trend.long_ma"),
+        ({"rising_days": -1}, "trend.rising_days"),
+        ({"above_year_low_pct": 0}, "trend.above_year_low_pct"),
+        ({"near_year_high_pct": 101}, "trend.near_year_high_pct"),
+        ({"unknown": 1}, "알 수 없는 항목"),
+    ],
+)
+def test_invalid_trend_config_is_rejected(trend, message):
+    raw = _raw()
+    raw["trend"] = trend
+    with pytest.raises(ConfigError, match=message):
+        parse_config(raw)

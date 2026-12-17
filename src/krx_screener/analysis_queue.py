@@ -64,6 +64,11 @@ class QueueEntry:
     institution_net_5d: int | None = None
     is_caution: bool = False
     is_foreign: bool = False
+    # 장기 추세 표시 (#93). None = 판정 불가
+    trend_above_long_ma: bool | None = None
+    trend_long_ma_rising: bool | None = None
+    trend_above_year_low: bool | None = None
+    trend_near_year_high: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -181,18 +186,24 @@ class AnalysisQueue:
                         "market = COALESCE(NULLIF(%s, ''), market), close = COALESCE(%s, close), "
                         "avg_trading_value = COALESCE(%s, avg_trading_value), rsi = COALESCE(%s, rsi), "
                         "foreign_net_5d = COALESCE(%s, foreign_net_5d), institution_net_5d = COALESCE(%s, institution_net_5d), "
-                        "is_caution = %s, is_foreign = %s WHERE session_id = %s AND code = %s",
+                        "is_caution = %s, is_foreign = %s, trend_above_long_ma = COALESCE(%s, trend_above_long_ma), "
+                        "trend_long_ma_rising = COALESCE(%s, trend_long_ma_rising), "
+                        "trend_above_year_low = COALESCE(%s, trend_above_year_low), "
+                        "trend_near_year_high = COALESCE(%s, trend_near_year_high) WHERE session_id = %s AND code = %s",
                         (e.rank, e.name, flow, e.market, e.close, e.avg_trading_value, e.rsi, e.foreign_net_5d,
-                         e.institution_net_5d, e.is_caution, e.is_foreign, session_id, e.code),
+                         e.institution_net_5d, e.is_caution, e.is_foreign, e.trend_above_long_ma, e.trend_long_ma_rising,
+                         e.trend_above_year_low, e.trend_near_year_high, session_id, e.code),
                     )
                     continue
                 state, message = (PENDING, "") if server_accepts(e.code) else ("failed", skipped_outcome(e.code, e.name).message)
                 self._conn.execute(
                     "INSERT INTO session_items (session_id, seq, code, name, market, close, avg_trading_value, rsi, flow_status, "
-                    "foreign_net_5d, institution_net_5d, is_caution, is_foreign, state, error_message) "
-                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "foreign_net_5d, institution_net_5d, is_caution, is_foreign, trend_above_long_ma, trend_long_ma_rising, "
+                    "trend_above_year_low, trend_near_year_high, state, error_message) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (session_id, e.rank, e.code, e.name, e.market, e.close, e.avg_trading_value, e.rsi, flow,
-                     e.foreign_net_5d, e.institution_net_5d, e.is_caution, e.is_foreign, state, message),
+                     e.foreign_net_5d, e.institution_net_5d, e.is_caution, e.is_foreign, e.trend_above_long_ma,
+                     e.trend_long_ma_rising, e.trend_above_year_low, e.trend_near_year_high, state, message),
                 )
                 inserted += 1
 

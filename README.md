@@ -79,7 +79,8 @@ export KRX_SCREENER_DATABASE_URL=postgresql://krx:krx@127.0.0.1:5433/krx_screene
 
 결과는 `results/<기준일>/` 에 저장된다.
 - `candidates.csv`: 후보 (종목코드, 종목명, 종가, 평균 거래대금(근사), 20/60일선, RSI, 투자주의환기·외국기업 표시,
-  최근 5거래일 외국인·기관 순매수 합계(주), 수급 상태 `양호`/`부분`/`약함`/`미확인`)
+  최근 5거래일 외국인·기관 순매수 합계(주), 수급 상태 `양호`/`부분`/`약함`/`미확인`,
+  장기 추세 표시 `trend_above_long_ma`·`trend_long_ma_rising`·`trend_above_year_low`·`trend_near_year_high` (`True`/`False`, 빈 칸은 판정 불가 — 설정은 `config.yaml` 의 `trend`, #93))
 - `run.json`: 그날 쓴 설정, 단계별 종목 수, 탈락 사유별 개수, 판정 불가 종목과 사유
 - `analysis.csv`: `analyze` 결과 (DB 에서 내보낸 사본)
 

@@ -239,6 +239,8 @@
   "close": 64800, "avg_trading_value": 201712536740, "rsi": 67.2,
   "flow_status": "부분",                       // 양호 | 부분 | 약함 | 미확인
   "foreign_net_5d": -624606, "institution_net_5d": 645940,   // 못 읽으면 null
+  "trend_above_long_ma": true, "trend_long_ma_rising": false,     // 장기 추세 표시 (#93). 이력이 모자라 판정할 수 없거나
+  "trend_above_year_low": true, "trend_near_year_high": null,     // 이 기능 전에 만든 목록이면 null. 화면 표시는 #134
   "state": "done",                             // pending | running | done | failed
   "analyzed_at": "2026-11-06T01:20:00Z", "error_message": "",
   "report_id": "028050_20261106_172435",       // 7장: 보고서 번호. 없으면 빈 문자열

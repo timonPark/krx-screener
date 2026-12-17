@@ -82,6 +82,11 @@ class Item:
     description: str = ""
     is_caution: bool = False
     is_foreign: bool = False
+    # 장기 추세 표시 (#93, screen.TREND_KEYS). None = 판정 불가(이력 부족) 또는 이 기능 전에 만든 목록. 후보를 거르지 않는다
+    trend_above_long_ma: bool | None = None
+    trend_long_ma_rising: bool | None = None
+    trend_above_year_low: bool | None = None
+    trend_near_year_high: bool | None = None
     # 아래는 처리하면서 채워진다
     state: str = "pending"
     analyzed_at: datetime | None = None
@@ -102,6 +107,7 @@ _LISTED = (
     "seq", "code", "name", "market", "close", "avg_trading_value", "rsi", "flow_status",
     "foreign_net_5d", "institution_net_5d", "sector_code", "sector_name", "description",
     "is_caution", "is_foreign",
+    "trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high",
 )
 
 

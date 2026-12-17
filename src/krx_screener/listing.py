@@ -22,6 +22,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from krx_screener import universe
@@ -30,7 +31,13 @@ from krx_screener.externals import Externals
 from krx_screener.flow import STATUS_LABELS, UNCONFIRMED, apply_flow
 from krx_screener.prices import PriceStore
 from krx_screener.repository import Item
-from krx_screener.screen import ScreenResult, lookback_days, map_with_progress, run_screen
+from krx_screener.screen import (
+    TREND_KEYS,
+    ScreenResult,
+    lookback_days,
+    map_with_progress,
+    run_screen,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +62,15 @@ def _whole(row: Mapping[str, Any], name: str) -> int | None:
     return None if value is None else int(round(float(value)))
 
 
+def _flag(row: Mapping[str, Any], name: str) -> bool | None:
+    """참·거짓 칸. 비어 있으면 None (판정 불가). ``candidates.csv`` 의 ``True``/``False`` 는 pandas 가 읽으며 참·거짓으로 바꾼다.
+
+    참·거짓 값이 아니면(예: 글자 ``"False"``) 판정 불가로 둔다 — 거짓을 참으로 읽지 않는다.
+    """
+    value = _value(row, name)
+    return bool(value) if isinstance(value, bool | np.bool_) else None
+
+
 def item_from_row(seq: int, row: Mapping[str, Any], window: int | None) -> Item:
     """후보 표(1단계 결과에 수급 칸을 붙인 것, 또는 그것을 저장한 ``candidates.csv``)의 한 줄을 세션 종목으로.
 
@@ -76,6 +92,7 @@ def item_from_row(seq: int, row: Mapping[str, Any], window: int | None) -> Item:
         institution_net_5d=_whole(row, f"institution_net_{window}d") if window else None,
         is_caution=bool(_value(row, "is_caution") or False),
         is_foreign=bool(_value(row, "is_foreign") or False),
+        **{key: _flag(row, key) for key in TREND_KEYS},  # 장기 추세 표시 (#93). 칸이 없으면(예전 파일) 판정 불가
     )
 
 
@@ -100,7 +117,7 @@ def screen(
 ) -> ScreenResult:
     """제외 규칙과 1단계 시세 필터. ``progress(한 개수, 전체)``."""
     store = PriceStore(
-        externals.prices, as_of, lookback_days(config.filters), cache_dir, today=today, refresh=refresh, retry_wait=retry_wait
+        externals.prices, as_of, lookback_days(config.filters, config.trend), cache_dir, today=today, refresh=refresh, retry_wait=retry_wait
     )
     return run_screen(classified, config, as_of, store, workers=workers, progress=progress)
 

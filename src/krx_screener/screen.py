@@ -13,7 +13,7 @@ from datetime import date
 
 import pandas as pd
 
-from krx_screener.config import Config, Filters
+from krx_screener.config import YEAR_TRADING_DAYS, Config, Filters, TrendConfig
 from krx_screener.flow import FlowStats
 from krx_screener.indicators import avg_trading_value_approx, rsi_wilder, sma
 from krx_screener.prices import PriceFetchError, PriceStore
@@ -34,12 +34,46 @@ ZERO_VOLUME = "zero_volume"
 UNDETERMINED = "undetermined"
 
 
+# 장기 추세 표시 칸 (#93). 값은 참·거짓, 이력이 모자라 판정할 수 없으면 None. 후보를 거르는 데 쓰지 않는다.
+TREND_KEYS: tuple[str, ...] = (
+    "trend_above_long_ma",  # 종가 > 장기 이동평균
+    "trend_long_ma_rising",  # 장기 이동평균이 rising_days 거래일 전보다 높다
+    "trend_above_year_low",  # 종가 ≥ 52주 최저 종가 × (1 + above_year_low_pct%)
+    "trend_near_year_high",  # 종가 ≥ 52주 최고 종가 × (1 − near_year_high_pct%)
+)
+
+
 @dataclass(frozen=True)
 class Evaluation:
     status: str
     reason: str = ""
     metrics: dict[str, float] = field(default_factory=dict)
     passes: dict[str, bool] = field(default_factory=dict)
+    trend: dict[str, bool | None] = field(default_factory=dict)  # 장기 추세 표시 (TREND_KEYS). 조건이 아니다
+
+
+def trend_marks(close: pd.Series, trend: TrendConfig) -> dict[str, bool | None]:
+    """기준일까지의 종가로 장기 추세 네 가지를 판정한다. 필요한 거래일 수가 모자란 항목만 None (지어내지 않는다).
+
+    52주 최고·최저는 장중 고가·저가가 아니라 **종가** 기준이다 (시세 캐시가 종가·거래량만 둔다).
+    """
+    last = float(close.iloc[-1])
+    long_now = sma(close, trend.long_ma)
+    rising = None
+    if long_now is not None and len(close) >= trend.long_ma + trend.rising_days:
+        long_before = sma(close.iloc[: -trend.rising_days], trend.long_ma)
+        rising = long_before is not None and long_now > long_before
+    above_low = near_high = None
+    if len(close) >= YEAR_TRADING_DAYS:
+        year = close.iloc[-YEAR_TRADING_DAYS:]
+        above_low = last >= float(year.min()) * (1 + trend.above_year_low_pct / 100)
+        near_high = last >= float(year.max()) * (1 - trend.near_year_high_pct / 100)
+    return {
+        "trend_above_long_ma": None if long_now is None else last > long_now,
+        "trend_long_ma_rising": rising,
+        "trend_above_year_low": above_low,
+        "trend_near_year_high": near_high,
+    }
 
 
 def condition_names(filters: Filters) -> list[str]:
@@ -53,15 +87,19 @@ _LOOKBACK_FACTOR = 1.7
 _LOOKBACK_MARGIN_DAYS = 20
 
 
-def lookback_days(filters: Filters) -> int:
-    """지표를 계산하는 데 필요한 만큼 시세를 거슬러 올라가 받을 달력 일수."""
-    return int(filters.required_rows * _LOOKBACK_FACTOR) + _LOOKBACK_MARGIN_DAYS
+def lookback_days(filters: Filters, trend: TrendConfig | None = None) -> int:
+    """지표를 계산하는 데 필요한 만큼 시세를 거슬러 올라가 받을 달력 일수. 장기 추세를 주면 그것까지 덮는다 (#93)."""
+    rows = max(filters.required_rows, trend.required_rows if trend is not None else 0)
+    return int(rows * _LOOKBACK_FACTOR) + _LOOKBACK_MARGIN_DAYS
 
 
 def evaluate(
-    history: pd.DataFrame, filters: Filters, as_of: date, exclude_zero_volume: bool
+    history: pd.DataFrame, filters: Filters, as_of: date, exclude_zero_volume: bool, trend: TrendConfig | None = None
 ) -> Evaluation:
-    """기준일 시세로 필터 조건을 판정한다. ``history`` 는 ``Close``/``Volume`` 컬럼의 일봉."""
+    """기준일 시세로 필터 조건을 판정한다. ``history`` 는 ``Close``/``Volume`` 컬럼의 일봉.
+
+    ``trend`` 를 주면 장기 추세 표시(``Evaluation.trend``)도 계산한다. 판정(통과·탈락)에는 쓰지 않는다.
+    """
     hist = history.loc[history.index <= pd.Timestamp(as_of)].dropna(subset=["Close", "Volume"])
     if hist.empty:
         return Evaluation(UNDETERMINED, "시세 없음")
@@ -97,7 +135,8 @@ def evaluate(
     metrics["rsi"] = rsi
     if filters.rsi_max is not None:  # RSI 값은 늘 저장하고, 조건이 있을 때만 판정한다
         passes["rsi"] = rsi < filters.rsi_max
-    return Evaluation(EVALUATED, metrics=metrics, passes=passes)
+    marks = trend_marks(close, trend) if trend is not None else {}
+    return Evaluation(EVALUATED, metrics=metrics, passes=passes, trend=marks)
 
 
 def apply_static_exclusions(
@@ -159,7 +198,7 @@ def run_screen(
             history = store.get(str(row["Code"]))
         except PriceFetchError as exc:
             return Evaluation(UNDETERMINED, f"시세 조회 실패: {exc}")
-        return evaluate(history, filters, as_of, exclude_zero)
+        return evaluate(history, filters, as_of, exclude_zero, config.trend)
 
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         evaluations = map_with_progress(pool, work, rows, progress)
@@ -196,6 +235,7 @@ def run_screen(
                 **{k: _round_metric(k, v) for k, v in ev.metrics.items()},
                 "is_caution": bool(row["is_caution"]),
                 "is_foreign": bool(row["is_foreign"]),
+                **{k: ev.trend.get(k) for k in TREND_KEYS},  # 표시만 한다 (None = 판정 불가)
             }
         )
 

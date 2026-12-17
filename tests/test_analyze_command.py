@@ -573,3 +573,19 @@ def test_dry_run_and_a_declined_confirmation_do_not_look_for_finished_analyses(t
     _analyze(tmp_path, "--count", "1", *args, input_text=input_text)
     assert server.looked_up == []  # 찾기도 확인·잠금·건강 확인을 지난 뒤에만 한다
     assert _db_rows(queue_db)["000010"].state == "failed"
+
+
+def test_registering_from_the_candidates_file_keeps_the_long_term_marks(tmp_path, server, queue_db):
+    # candidates.csv 의 True/False 는 참·거짓으로, 빈 칸은 판정 불가로 이어진다 (#93)
+    _candidates_file(
+        tmp_path,
+        ["code", "name", "flow_status", "trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high"],
+        ["000010", "가나다전자", "양호", "True", "False", "", "True"],
+        '{"flow": {"window_days": 5}}',
+    )
+    assert _analyze(tmp_path, "--count", "1", "--dry-run").exit_code == 0
+    row = queue_db.execute(
+        "SELECT i.trend_above_long_ma, i.trend_long_ma_rising, i.trend_above_year_low, i.trend_near_year_high "
+        "FROM session_items i JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' AND i.code = '000010'"
+    ).fetchone()
+    assert row == (True, False, None, True)

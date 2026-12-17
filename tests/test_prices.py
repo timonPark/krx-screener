@@ -107,3 +107,27 @@ def test_rejects_unsafe_codes_without_fetching(tmp_path, code):
     with pytest.raises(PriceFetchError, match="형식"):
         _store(fetcher, tmp_path).get(code)
     assert fetcher.calls == []
+
+
+def test_a_cache_fetched_for_a_shorter_lookback_is_fetched_again(tmp_path):
+    # 조회 구간이 늘면(장기 추세, #93) 짧게 받아 둔 캐시를 그대로 쓰지 않는다. 상장한 지 얼마 안 된 종목처럼
+    # 같은 구간으로 받아도 짧은 캐시는 다시 받지 않는다
+    fetcher = FakeFetcher()
+    PriceStore(fetcher, AS_OF, 100, tmp_path, today=TODAY, retry_wait=0).get("005930")
+    PriceStore(fetcher, AS_OF, 100, tmp_path, today=TODAY, retry_wait=0).get("005930")
+    assert len(fetcher.calls) == 1
+    PriceStore(fetcher, AS_OF, 400, tmp_path, today=TODAY, retry_wait=0).get("005930")
+    assert len(fetcher.calls) == 2
+    PriceStore(fetcher, AS_OF, 100, tmp_path, today=TODAY, retry_wait=0).get("005930")  # 더 길게 받은 캐시는 짧은 구간에도 쓴다
+    assert len(fetcher.calls) == 2
+
+
+def test_an_old_cache_without_its_lookback_is_fetched_again_only_if_it_starts_too_late(tmp_path):
+    folder = tmp_path / "prices" / AS_OF.isoformat()
+    folder.mkdir(parents=True)
+    make_history([100.0] * 60, 10, AS_OF).to_csv(folder / "000010.csv")  # 기록 없는 예전 캐시: 약 3달치
+    fetcher = FakeFetcher()
+    PriceStore(fetcher, AS_OF, 60, tmp_path, today=TODAY, retry_wait=0).get("000010")
+    assert fetcher.calls == []  # 필요한 구간을 덮는다
+    PriceStore(fetcher, AS_OF, 400, tmp_path, today=TODAY, retry_wait=0).get("000010")
+    assert len(fetcher.calls) == 1  # 1년 넘게 필요한데 3달치뿐이다

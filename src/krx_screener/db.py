@@ -172,6 +172,17 @@ MIGRATIONS: list[tuple[int, str, str]] = [
         );
         """,
     ),
+    (
+        6,
+        "장기 추세 표시 (#93): 200일선·52주 고저 네 가지",
+        """
+        -- 목록을 만들 때 시세로 판정한 장기 추세 표시. 후보를 거르지 않는다. NULL = 판정 불가(이력 부족) 또는 이 기능 전에 만든 목록
+        ALTER TABLE session_items ADD COLUMN trend_above_long_ma boolean;   -- 종가 > 장기 이동평균
+        ALTER TABLE session_items ADD COLUMN trend_long_ma_rising boolean;  -- 장기 이동평균이 정한 거래일 전보다 높다
+        ALTER TABLE session_items ADD COLUMN trend_above_year_low boolean;  -- 종가가 52주 최저 종가보다 정한 % 이상 높다
+        ALTER TABLE session_items ADD COLUMN trend_near_year_high boolean;  -- 종가가 52주 최고 종가에서 정한 % 안쪽
+        """,
+    ),
 ]
 
 

@@ -168,7 +168,8 @@ def test_price_cache_covers_at_least_the_screening_lookback(tmp_path, world, que
     """같은 날짜 폴더의 캐시를 나중에 목록 뽑기가 읽는다. 그보다 짧은 구간으로 캐시를 만들면 안 된다."""
     _organized_session(queue_db)
     _outcomes(tmp_path)
-    needed = lookback_days(load_config(REPO_CONFIG).filters)
+    config = load_config(REPO_CONFIG)
+    needed = lookback_days(config.filters, config.trend)  # 목록 뽑기는 장기 추세(52주)까지 덮는다 (#93)
     cached = [(start, end) for _code, start, end in world.calls if end == date(2026, 11, 16)]  # 거래일 확인용 조회는 캐시하지 않는다
     assert cached
     for start, end in cached:

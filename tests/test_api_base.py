@@ -38,14 +38,18 @@ from krx_screener.prices import PriceFetchError, PriceStore
 def test_health_reports_the_schema_version_and_the_db_agrees(client, pg_conn):
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "db": "ok", "schema_version": 5}
+    assert response.json() == {"status": "ok", "db": "ok", "schema_version": 6}
     # 응답이 말한 버전이 DB 에 실제로 있다
-    assert pg_conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 5
+    assert pg_conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 6
 
 
 def _downgrade_to_version_1(conn):
     """스키마를 버전 1 로 되돌린다 (코드는 새 버전인데 DB 에 `db init` 을 안 한 상황)."""
-    conn.execute("DELETE FROM schema_migrations WHERE version IN (2, 3, 4, 5)")
+    conn.execute("DELETE FROM schema_migrations WHERE version IN (2, 3, 4, 5, 6)")
+    conn.execute(
+        "ALTER TABLE session_items DROP COLUMN trend_above_long_ma, DROP COLUMN trend_long_ma_rising, "
+        "DROP COLUMN trend_above_year_low, DROP COLUMN trend_near_year_high"
+    )
     conn.execute("DROP TABLE session_theme_summaries, session_market_summaries")
     conn.execute("DROP INDEX sessions_building_as_of_idx")
     conn.execute("DROP INDEX sessions_cli_as_of_idx")

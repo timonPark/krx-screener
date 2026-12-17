@@ -53,6 +53,24 @@ class FlowConfig:
     window_days: int
 
 
+YEAR_TRADING_DAYS = 252  # 52주를 거래일로 센 값 (장기 추세의 52주 최고·최저가)
+
+
+@dataclass(frozen=True)
+class TrendConfig:
+    """장기 추세 표시 (#93). 후보를 거르지 않고 참·거짓·판정 불가로 표시만 한다 (수급의 ``mark`` 와 같은 방식)."""
+
+    long_ma: int  # 장기 이동평균 기간 (거래일). 종가가 이 선 위인가
+    rising_days: int  # 장기 이동평균이 이 거래일 전보다 높은가 (상승 중)
+    above_year_low_pct: float  # 종가가 52주 최저가보다 이 % 이상 높은가
+    near_year_high_pct: float  # 종가가 52주 최고가에서 이 % 안쪽인가
+
+    @property
+    def required_rows(self) -> int:
+        """네 가지를 모두 판정하는 데 필요한 거래일 수. 이보다 짧은 종목은 판정할 수 없는 항목만 판정 불가다."""
+        return max(self.long_ma + self.rising_days, YEAR_TRADING_DAYS)
+
+
 # TradingAgents-KR API 가 받는 effort 값 (그쪽 요청 검증과 같은 목록)
 ANALYSIS_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
@@ -71,6 +89,7 @@ class Config:
     filters: Filters
     flow: FlowConfig
     analysis: AnalysisConfig
+    trend: TrendConfig
     raw: dict[str, Any]  # run.json 에 그대로 남기기 위한 원본
 
 
@@ -150,8 +169,35 @@ def parse_config(raw: Any) -> Config:
         exclude=exclude,
         filters=filters,
         flow=_parse_flow(raw.get("flow")),
+        trend=_parse_trend(raw.get("trend")),
         analysis=_parse_analysis(raw.get("analysis")),
         raw=raw,
+    )
+
+
+_TREND_DEFAULTS: dict[str, float] = {"long_ma": 200, "rising_days": 22, "above_year_low_pct": 25, "near_year_high_pct": 25}
+
+
+def _parse_trend(raw: Any) -> TrendConfig:
+    """``trend`` 항목은 생략할 수 있다 (기본값: 200일선, 22거래일 상승, 52주 최저가 +25%, 52주 최고가 -25%)."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ConfigError("설정 'trend' 는 키-값 구조여야 합니다.")
+    unknown = set(raw) - set(_TREND_DEFAULTS)
+    if unknown:
+        raise ConfigError(f"설정 'trend' 에 알 수 없는 항목이 있습니다: {sorted(unknown)}")
+    values = {**_TREND_DEFAULTS, **raw}
+    pcts = {}
+    for key in ("above_year_low_pct", "near_year_high_pct"):
+        pct = values[key]
+        if isinstance(pct, bool) or not isinstance(pct, int | float) or not 0 < pct <= 100:
+            raise ConfigError(f"설정 'trend.{key}' 는 0 초과 100 이하의 숫자여야 합니다 (현재: {pct!r}).")
+        pcts[key] = float(pct)
+    return TrendConfig(
+        long_ma=_positive_int(values["long_ma"], "trend.long_ma"),
+        rising_days=_positive_int(values["rising_days"], "trend.rising_days"),
+        **pcts,
     )
 
 
