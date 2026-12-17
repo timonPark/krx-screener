@@ -9,6 +9,7 @@ from datetime import date
 
 import pytest
 from fakes import write_state_log
+from helpers import mark_running, record_outcome
 
 from krx_screener import db
 from krx_screener.analysis import DONE, FAILED, SKIPPED, TIMEOUT, AnalysisOutcome
@@ -34,7 +35,7 @@ def logs(tmp_path):
 
 
 def record(queue, logs, outcome, as_of=D):
-    queue.record(as_of, outcome, state_log_root=logs)
+    record_outcome(queue._conn, as_of, outcome, state_log_root=logs)  # 대기열과 같은 연결 (테스트 도우미, #131)
 
 
 # --- 등록 ---
@@ -212,13 +213,13 @@ def test_record_rejects_a_code_that_is_not_in_the_queue(queue, logs):
 
 def test_mark_running_changes_only_that_stock(queue):
     queue.enqueue(D, _entries("000010", "000020"))
-    queue.mark_running(D, "000010")
+    mark_running(queue._conn, D, "000010")
     assert [(r.code, r.state) for r in queue.rows(D, 9)] == [("000010", "running"), ("000020", "pending")]
 
 
 def test_outcomes_excludes_waiting_stocks_and_converts_an_empty_decision_to_none(queue, logs):
     queue.enqueue(D, _entries("000010", "000020", "000030", "0126z0"))
-    queue.mark_running(D, "000010")
+    mark_running(queue._conn, D, "000010")
     record(queue, logs, AnalysisOutcome("000020", "x", FAILED, message="boom"))
     record(queue, logs, AnalysisOutcome("000030", "x", DONE, decision="Overweight"))
     outs = queue.all_outcomes(D)

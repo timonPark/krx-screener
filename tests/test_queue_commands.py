@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fakes import write_state_log
+from helpers import mark_running
 from test_analyze_command import (  # noqa: F401  (server 는 픽스처)
     CANDIDATES,
     DATE,
@@ -55,7 +56,7 @@ def test_the_stock_being_analyzed_is_running_and_earlier_ones_are_already_done(t
 def test_a_stock_left_running_by_an_interrupted_run_is_sent_again(tmp_path, server, queue_db):
     _make_results(tmp_path / "results")
     _analyze(tmp_path, "--count", "1", "--dry-run")  # 목록만 등록
-    AnalysisQueue(queue_db).mark_running(DATE, "000010")  # 처리하다 끊긴 상태
+    mark_running(queue_db, DATE, "000010")  # 처리하다 끊긴 상태
     assert _analyze(tmp_path, "--count", "1", "--yes").exit_code == 0
     assert [s[0] for s in server.started] == ["000010"]
     assert _rows(queue_db)["000010"].state == "done"
