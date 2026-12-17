@@ -252,3 +252,10 @@ def test_the_text_charts_align_korean_labels_by_display_width():
 
 def test_the_text_charts_skip_the_whole_market_chart_when_it_was_not_saved():
     assert "전종목 시장 폭" not in charts.render_text(stored(SAMPLE, None))
+
+
+def test_the_breadth_text_chart_lists_moving_averages_from_the_shortest():
+    stats = {"evaluated": 1000, "candidates": 50, "fail_each": {"above_ma120": 700, "above_ma5": 300, "above_ma20": 400}}
+    lines = block_lines(charts.render_text(stored(SAMPLE, stats)), "전종목 시장 폭")
+    labels = [label for line in lines for label in ("5일선 위", "20일선 위", "120일선 위") if line.lstrip().startswith(label)]
+    assert labels == ["5일선 위", "20일선 위", "120일선 위"]

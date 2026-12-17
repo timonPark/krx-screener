@@ -216,3 +216,9 @@ def test_breadth_without_moving_average_conditions_has_only_the_candidates():
 def test_breadth_counts_missing_candidates_as_zero_like_before():
     result = breadth({"evaluated": 400})
     assert result is not None and result.above_ma == () and result.candidates == 0 and result.candidates_pct == 0.0
+
+
+def test_the_assessment_lists_moving_averages_from_the_shortest():
+    stats = {"evaluated": 1000, "candidates": 50, "fail_each": {"above_ma120": 700, "above_ma5": 300, "above_ma20": 400}}
+    _, market = summarize([item(1, 0.1)], AS_OF, stats)
+    assert "1,000개 중 5일선 위 70.0%, 20일선 위 60.0%, 120일선 위 30.0%이고" in market.assessment
