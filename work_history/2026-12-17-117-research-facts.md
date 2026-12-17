@@ -1,6 +1,6 @@
 # 2026-12-17 #117 조사 이슈 완료 확인과 미확정 사실 모으기
 
-상위 에픽 #100 (2차). PR #(작성 후 채움). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/categories.md` "RESEARCH (조사)", `CLAUDE-snippet.md` 설정 표의 "확인하지 못한 사실".
+상위 에픽 #100 (2차). PR #121 (`risk:low`). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/categories.md` "RESEARCH (조사)", `CLAUDE-snippet.md` 설정 표의 "확인하지 못한 사실".
 
 ## 검토 (작업 전)
 
