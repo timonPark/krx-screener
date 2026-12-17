@@ -77,10 +77,11 @@ krx-screener 작업 지침서. 코스피·코스닥 전종목에서 규칙만으
 - 수급은 네이버 증권 비공식 경로(최근 10거래일, 수량(주) 기준)만 쓴다. KRX 로그인은 만들지
   않는다 (계정 잠금 위험, 복잡도). 빈 응답을 "수급 0" 으로 읽지 않는다 — 없는 종목코드도 HTTP 200
   에 빈 목록을 준다. 기준일이 10거래일보다 과거면 전부 미확인이다.
-- 유니버스 제외 규칙은 종류별 개수를 확인한 뒤 확정한다 (미확정 상태).
+- 유니버스 제외 규칙은 `config.yaml` 의 `universe.exclude` 다 (2026-11-06 종류별 개수를 보고 사용자 확정).
+- 확인하지 못한 사실은 `docs/unconfirmed.md` 에 모은다. 거기 있는 사실에 기대지 않고, 기대는 이슈는 조사 이슈를 선행으로 둔다 (`docs/workflow.md` "조사 이슈").
 
 ## 참조
 
-- `README.md` (실행 방법), `GLOSSARY.md`, `config.yaml`, `work_history/`
+- `README.md` (실행 방법), `GLOSSARY.md`, `config.yaml`, `work_history/`, `docs/unconfirmed.md` (확인하지 못한 사실)
 - `docs/workflow.md` (작업 절차), `docs/backend-design.md` (백엔드 설계), `docs/frontend-spec.md` (화면 명세), `docs/api-testing.md` (테스트 방법), `docs/adr/` (결정 기록)
 - `frontend/README.md` (화면 파일)
