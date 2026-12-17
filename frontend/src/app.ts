@@ -6,7 +6,7 @@ import { createNotice } from './notice.js';
 import type { Notice, NoticeSource } from './notice.js';
 import { reportHref } from './report.js';
 import { retryPlan, serverAccepts } from './retry.js';
-import { trendView } from './trend.js';
+import { sessionHasMarks, trendView } from './trend.js';
 import type { TrendView } from './trend.js';
 import type { RetryPlan } from './retry.js';
 import type { Build, BuildState, ChartName, Counts, Item, ItemState, Session, SessionDetail, Summary, ThemeSummary } from './types.js';
@@ -279,6 +279,7 @@ function reportCell(it: Item): string {
 function renderRows(items: Item[], total: number): void {
   const stale: boolean = !!state.data?.rank_stale;
   const visible: Item[] = sortItems(items.filter((it: Item): boolean => state.filter === 'all' || it.state === state.filter));
+  const marked: boolean = sessionHasMarks(items);   // 장기 추세 "기록 없음"은 세션 단위 (#134)
   $('rows').innerHTML = visible.map((it: Item): string => {
     const flowCls: string = FLOW_CLASS[it.flow_status] || 'flow-unknown';
     const flowLabel: string = FLOW_CLASS[it.flow_status] ? it.flow_status : '미확인';
@@ -286,7 +287,7 @@ function renderRows(items: Item[], total: number): void {
       ? '최근 5거래일 순매수를 읽지 못함 (수급 0 아님)'
       : `외국인 ${fmtInt(it.foreign_net_5d)}주 · 기관 ${fmtInt(it.institution_net_5d)}주 (5거래일)`;
     const flags: string = (it.is_caution ? '<span class="flag">투자주의</span>' : '') + (it.is_foreign ? '<span class="flag">외국기업</span>' : '');
-    const trend: TrendView = trendView(it, state.data?.session.criteria?.trend ?? null);   // 장기 추세 (#134, 표시만)
+    const trend: TrendView = trendView(it, state.data?.session.criteria?.trend ?? null, marked);   // 장기 추세 (#134, 표시만)
     const grade: string = it.state === 'done' && it.decision_label
       ? `<span class="grade ${GRADE_CLASS[it.decision_label] || 'g-hold'}">${esc(it.decision_label)}</span>`
       : '<span class="faint">—</span>';

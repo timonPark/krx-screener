@@ -96,6 +96,8 @@ class Config:
 def criteria_of(config: Config) -> dict[str, Any]:
     """목록을 뽑을 때 쓰는 조건 (세션에 저장하고 화면이 문구로 바꾼다). 값 그대로이고 한국어 문구는 화면이 만든다.
 
+    필터·제외한 종류·수급 방식, 그리고 장기 추세 표시에 쓴 값(``trend``, #134 — 화면이 "200일선 위" 같은 이름을 만든다).
+
     ``rsi_period`` 는 값을 계산하는 기간일 뿐 조건이 아니라 넣지 않는다. ``exclude`` 는 고른 것만 ``EXCLUDE_KEYS`` 순서로 낸다.
     """
     filters = config.filters

@@ -8,7 +8,7 @@ export const TREND_KEYS: readonly TrendKey[] = ['trend_above_long_ma', 'trend_lo
 export const MARK_YES: string = '●';
 export const MARK_NO: string = '○';
 export const MARK_NA: string = '–';   // 판정 불가 (이력이 모자람). 거짓(○)과 다르다
-export const NO_RECORD: string = '기록 없음';   // 장기 추세 기능 전에 만든 세션 (조건 기록에 trend 가 없고 값도 없다)
+export const NO_RECORD: string = '기록 없음';   // 장기 추세 기능 전에 만든 세션 (조건 기록에 trend 가 없고 어느 종목에도 값이 없다)
 export const UNDETERMINED: string = '판정 불가';
 
 export interface TrendView {
@@ -27,7 +27,7 @@ export function trendLabels(trend: TrendCriteria | null): Record<TrendKey, strin
       trend_near_year_high: '52주 최고가에 가까움',
     };
   }
-  const pct = (n: number): string => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  const pct = (n: number): string => String(n);   // 세션이 쓴 값 그대로 (반올림하면 이름표가 판정 기준과 달라진다)
   return {
     trend_above_long_ma: `${trend.long_ma}일선 위`,
     trend_long_ma_rising: `${trend.long_ma}일선 상승 (${trend.rising_days}거래일 전보다)`,
@@ -39,10 +39,16 @@ export function trendLabels(trend: TrendCriteria | null): Record<TrendKey, strin
 const answer = (v: boolean | null): string => (v === null ? UNDETERMINED : v ? '예' : '아니오');
 const mark = (v: boolean | null): string => (v === null ? MARK_NA : v ? MARK_YES : MARK_NO);
 
-export function trendView(item: Pick<Item, TrendKey>, trend: TrendCriteria | null): TrendView {
+// 세션의 어느 종목이든 장기 추세 값이 하나라도 있는가. "기록 없음"은 종목이 아니라 세션 단위로 정한다:
+// 값은 있는데 조건 기록(trend)이 없는 세션(#93~#134 사이에 만든 세션, 명령줄 세션)에서 이력이 짧은 종목은 판정 불가다
+export function sessionHasMarks(items: Pick<Item, TrendKey>[]): boolean {
+  return items.some((it: Pick<Item, TrendKey>): boolean => TREND_KEYS.some((k: TrendKey): boolean => it[k] !== null));
+}
+
+export function trendView(item: Pick<Item, TrendKey>, trend: TrendCriteria | null, sessionMarked: boolean): TrendView {
   const values: (boolean | null)[] = TREND_KEYS.map((k: TrendKey): boolean | null => item[k]);
   const known: boolean[] = values.filter((v: boolean | null): v is boolean => v !== null);
-  if (known.length === 0 && !trend) return { text: NO_RECORD, title: '', kind: 'none' };
+  if (!trend && !sessionMarked) return { text: NO_RECORD, title: '', kind: 'none' };
   const labels: Record<TrendKey, string> = trendLabels(trend);
   const title: string = TREND_KEYS.map((k: TrendKey): string => `${labels[k]}: ${answer(item[k])}`).join('\n');
   const marks: string = values.map(mark).join('');
