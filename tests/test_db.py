@@ -112,7 +112,7 @@ def _item(conn, sid, seq=1, code="028050", **extra):
 
 @needs_db
 def test_init_creates_the_schema_on_an_empty_database(conn):
-    assert db.init_schema(conn) == [1, 2, 3, 4, 5]
+    assert db.init_schema(conn) == [1, 2, 3, 4, 5, 6]
     assert {"sessions", "session_items", "item_agent_ratings", "schema_migrations"} <= _tables(conn)
 
 
@@ -121,7 +121,7 @@ def test_init_is_safe_to_repeat(conn):
     db.init_schema(conn)
     assert db.init_schema(conn) == []
     versions = [r[0] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version")]
-    assert versions == [1, 2, 3, 4, 5]
+    assert versions == [1, 2, 3, 4, 5, 6]
 
 
 @needs_db
@@ -136,6 +136,7 @@ def test_tables_hold_everything_the_api_contract_needs(conn):
         "flow_status", "foreign_net_5d", "institution_net_5d", "sector_code", "sector_name",
         "description", "is_caution", "is_foreign", "state", "analyzed_at", "error_message",
         "report_id", "decision", "score", "agents_rated", "agents_total", "rank", "archived", "elapsed_seconds",
+        "trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high",
     } == _columns(conn, "session_items")
     assert _columns(conn, "item_agent_ratings") == {"session_id", "code", "agent", "rating"}
     # 정리할 때 만드는 요약

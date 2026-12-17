@@ -360,6 +360,10 @@ def _entries(items: list[Item]) -> list[QueueEntry]:
             institution_net_5d=i.institution_net_5d,
             is_caution=i.is_caution,
             is_foreign=i.is_foreign,
+            trend_above_long_ma=i.trend_above_long_ma,
+            trend_long_ma_rising=i.trend_long_ma_rising,
+            trend_above_year_low=i.trend_above_year_low,
+            trend_near_year_high=i.trend_near_year_high,
         )
         for i in items
     ]
@@ -774,7 +778,7 @@ def outcomes(
     after: list[date] = []
     if end > base:
         # 같은 날짜 폴더의 캐시를 목록 뽑기도 읽으므로 그보다 짧은 구간으로 캐시를 만들지 않는다
-        lookback = max(lookback_days(config.filters), (end - base).days + 14)
+        lookback = max(lookback_days(config.filters, config.trend), (end - base).days + 14)
         store = PriceStore(prices, end, lookback, cache, today=today)
         fresh = PriceStore(prices, end, lookback, cache, today=today, refresh=True)
 

@@ -57,6 +57,10 @@ def normalize(frame: pd.DataFrame | None) -> pd.DataFrame:
     return out.astype(float)
 
 
+# 시작일 기록이 없는 예전 캐시: 첫 거래일이 필요한 시작일보다 이만큼(달력 일수) 늦어도 덮는 것으로 본다 (주말·연휴)
+_OLD_CACHE_SLACK_DAYS = 10
+
+
 class PriceStore:
     """기준일까지의 시세를 캐시와 함께 돌려준다. 스레드에서 동시에 불러도 된다."""
 
@@ -108,10 +112,23 @@ class PriceStore:
             return None
         path = self._dir / f"{code}.csv"
         try:
-            frame = pd.read_csv(path, index_col="Date", parse_dates=["Date"])
-            return normalize(frame)
+            frame = normalize(pd.read_csv(path, index_col="Date", parse_dates=["Date"]))
         except (OSError, ValueError, KeyError, PriceFetchError):
             return None  # 없거나 손상된 캐시는 다시 받는다
+        return frame if self._covers(code, frame) else None
+
+    def _covers(self, code: str, frame: pd.DataFrame) -> bool:
+        """캐시가 이번에 필요한 구간을 덮는가. 짧게 받아 둔 캐시를 쓰면 이력이 있는 종목도 판정 불가가 된다 (#93).
+
+        받을 때 쓴 시작일(``<코드>.start``)이 있으면 그것으로 본다: 같거나 더 이르면 덮는다 (상장한 지 얼마 안 된 종목은
+        시세가 짧아도 다시 받지 않는다). 기록이 없는 예전 캐시는 첫 날짜가 필요한 시작일 + 여유(주말·휴장)보다 늦으면 덮지 않는다.
+        """
+        assert self._dir is not None
+        try:
+            fetched_from = date.fromisoformat((self._dir / f"{code}.start").read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return frame.empty or frame.index[0].date() <= self._start + timedelta(days=_OLD_CACHE_SLACK_DAYS)
+        return fetched_from <= self._start
 
     def _write_cache(self, code: str, frame: pd.DataFrame) -> None:
         if self._dir is None:
@@ -122,5 +139,6 @@ class PriceStore:
             os.close(fd)
             frame.to_csv(tmp)
             os.replace(tmp, self._dir / f"{code}.csv")
+            (self._dir / f"{code}.start").write_text(self._start.isoformat(), encoding="utf-8")  # 받을 때 쓴 시작일 (_covers)
         except OSError as exc:
             logger.warning("시세 캐시 저장 실패 (%s): %s", code, exc)

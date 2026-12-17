@@ -20,6 +20,7 @@ ITEM_KEYS = {
     "close", "avg_trading_value", "rsi", "flow_status", "foreign_net_5d", "institution_net_5d", "state",
     "analyzed_at", "error_message", "report_id", "decision_label", "score", "agents_rated", "agents_total",
     "agents_bullish", "agents_bearish", "rank",
+    "trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high",
 }
 
 

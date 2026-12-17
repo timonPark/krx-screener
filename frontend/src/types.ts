@@ -61,6 +61,11 @@ export interface Item {
   flow_status: string; // 양호 | 부분 | 약함 | 미확인
   foreign_net_5d: number | null;
   institution_net_5d: number | null;
+  // 장기 추세 표시 (#93). null = 판정 불가(이력 부족) 또는 이 기능 전에 만든 목록. 화면 표시는 별도 이슈
+  trend_above_long_ma: boolean | null;
+  trend_long_ma_rising: boolean | null;
+  trend_above_year_low: boolean | null;
+  trend_near_year_high: boolean | null;
   state: ItemState;
   analyzed_at: string | null;
   error_message: string;

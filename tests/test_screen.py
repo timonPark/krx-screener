@@ -259,3 +259,46 @@ def test_map_with_progress_raises_the_error_of_a_failed_item():
 
     with ThreadPoolExecutor(max_workers=2) as pool, pytest.raises(ValueError, match="boom"):
         map_with_progress(pool, fn, [1, 2, 3])
+
+
+# --- 장기 추세 표시 (#93): 후보를 거르지 않고 참·거짓·판정 불가(None)로 표시만 한다 ---
+
+TREND_KEYS = ("trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high")
+
+
+def _trend(closes):
+    return evaluate(make_history(closes, 3_000_000, AS_OF), FILTERS, AS_OF, True, CONFIG.trend).trend
+
+
+def test_a_long_uptrend_is_marked_on_every_long_term_item():
+    assert _trend(passing_closes(300)) == dict.fromkeys(TREND_KEYS, True)
+
+
+def test_a_long_downtrend_is_marked_false_on_every_long_term_item():
+    assert _trend(falling_closes(300)) == dict.fromkeys(TREND_KEYS, False)
+
+
+def test_a_stock_without_a_years_history_is_undetermined_not_false():
+    assert _trend(passing_closes(80)) == dict.fromkeys(TREND_KEYS, None)
+    partial = _trend(passing_closes(210))  # 200일선은 있지만 22거래일 전 200일선과 52주(252거래일)는 없다
+    assert partial == {
+        "trend_above_long_ma": True, "trend_long_ma_rising": None, "trend_above_year_low": None, "trend_near_year_high": None,
+    }
+
+
+def test_long_term_marks_never_remove_candidates_and_are_added_as_columns():
+    listing = make_listing([{"Code": "000010", "Name": "오래된"}, {"Code": "000020", "Name": "새내기"}])
+    store = FakeStore({
+        "000010": make_history(falling_closes(300)[:200] + passing_closes(100), 3_000_000, AS_OF),
+        "000020": make_history(passing_closes(80), 3_000_000, AS_OF),
+    })
+    result = run_screen(uni.classify(listing, AS_OF), CONFIG, AS_OF, store)
+    frame = result.candidates.set_index("code")
+    assert sorted(frame.index) == ["000010", "000020"]  # 장기 추세가 나빠도·모자라도 후보에서 빠지지 않는다
+    assert set(TREND_KEYS) <= set(frame.columns)
+    assert frame.loc["000020", list(TREND_KEYS)].isna().all()
+
+
+def test_lookback_covers_the_longer_of_the_filters_and_the_long_term_marks():
+    assert lookback_days(FILTERS, CONFIG.trend) == int(252 * 1.7) + 20  # 52주(252거래일)가 가장 길다
+    assert lookback_days(FILTERS) == int(60 * 1.7) + 20  # 장기 추세 없이 부르면 예전과 같다

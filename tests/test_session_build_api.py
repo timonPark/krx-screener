@@ -265,3 +265,21 @@ def test_a_date_whose_trading_day_cannot_be_checked_is_a_503_and_no_session_is_m
     swap(client, prices=down)
     assert post(client).status_code == 503
     assert pg_conn.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+
+
+# --- 장기 추세 표시 (#93) ---
+
+
+def test_the_long_term_marks_reach_the_session_and_a_short_history_is_undetermined(client):
+    from fakes import AS_OF as FAKE_AS_OF
+    from fakes import FakePrices
+    from helpers import make_history, passing_closes
+
+    long, short = make_history(passing_closes(300), 3_000_000, FAKE_AS_OF), make_history(passing_closes(), 3_000_000, FAKE_AS_OF)
+    swap(client, prices=FakePrices({"028050": long, "207940": long, "003490": short, "005930": long}))
+    created = post(client).json()
+    items = {i["code"]: i for i in detail(client, created["id"])["items"]}
+    keys = ("trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high")
+    assert len(items) == 3  # 이력이 짧아도 후보에서 빠지지 않는다
+    assert [items["028050"][k] for k in keys] == [True, True, True, True]
+    assert [items["003490"][k] for k in keys] == [None, None, None, None]  # 판정 불가 (거짓이 아니다)

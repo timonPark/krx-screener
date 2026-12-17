@@ -256,3 +256,19 @@ def test_universe_command_counts_kinds_from_the_listing_it_is_given(tmp_path):
     assert result.exit_code == 0, result.output
     assert "전종목 2개" in result.output
     assert "우선주" in result.output
+
+
+def test_run_command_writes_long_term_marks_to_the_file_and_the_queue(tmp_path, fake_world, queue_db):
+    # 가짜 시세는 80거래일뿐이라 장기 추세는 모두 판정 불가 — 빈 칸으로 쓰고 대기열에는 NULL, 후보에서 빠지지 않는다 (#93)
+    result = _run(tmp_path)
+    assert result.exit_code == 0, result.output
+    frame = pd.read_csv(tmp_path / "out" / "2026-11-06" / "candidates.csv", dtype={"code": str})
+    keys = ["trend_above_long_ma", "trend_long_ma_rising", "trend_above_year_low", "trend_near_year_high"]
+    assert set(keys) <= set(frame.columns)
+    assert frame[keys].isna().all().all()
+    assert len(frame) == 3
+    rows = queue_db.execute(
+        "SELECT i.trend_above_long_ma, i.trend_long_ma_rising, i.trend_above_year_low, i.trend_near_year_high "
+        "FROM session_items i JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli'"
+    ).fetchall()
+    assert rows == [(None, None, None, None)] * 3

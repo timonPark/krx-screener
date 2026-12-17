@@ -131,6 +131,11 @@ class ItemOut(BaseModel):
     flow_status: str  # 양호 | 부분 | 약함 | 미확인
     foreign_net_5d: int | None
     institution_net_5d: int | None
+    # 장기 추세 표시 (#93). true·false, 이력이 모자라 판정할 수 없거나 이 기능 전에 만든 목록이면 null. 후보를 거르지 않는다
+    trend_above_long_ma: bool | None  # 종가 > 장기 이동평균 (기본 200일선)
+    trend_long_ma_rising: bool | None  # 장기 이동평균이 정한 거래일(기본 22) 전보다 높다
+    trend_above_year_low: bool | None  # 종가가 52주 최저 종가보다 정한 %(기본 25) 이상 높다
+    trend_near_year_high: bool | None  # 종가가 52주 최고 종가에서 정한 %(기본 25) 안쪽
     state: str  # pending | running | done | failed
     analyzed_at: str | None
     error_message: str
@@ -152,6 +157,8 @@ class ItemOut(BaseModel):
             close=item.close, avg_trading_value=item.avg_trading_value, rsi=item.rsi,
             flow_status=STATUS_LABELS.get(item.flow_status, STATUS_LABELS["unconfirmed"]),
             foreign_net_5d=item.foreign_net_5d, institution_net_5d=item.institution_net_5d,
+            trend_above_long_ma=item.trend_above_long_ma, trend_long_ma_rising=item.trend_long_ma_rising,
+            trend_above_year_low=item.trend_above_year_low, trend_near_year_high=item.trend_near_year_high,
             state=item.state, analyzed_at=_utc(item.analyzed_at), error_message=item.error_message,
             report_id=item.report_id,
             decision_label=item.decision if item.decision == REVIEW else RATING_LABELS.get(item.decision, ""),

@@ -82,6 +82,11 @@ function makeSession(asOf: string, seeded: boolean, criteria: Criteria | null = 
       flow_status: r[6], foreign_net_5d: r[7], institution_net_5d: r[8],
       sector_code: '', sector_name: r[9], description: r[10],
       is_caution: false, is_foreign: false,
+      // 장기 추세 표시 (#93): 앞 종목은 모두 참, 셋째마다 이력 부족(null), 나머지는 일부 거짓
+      trend_above_long_ma: i % 3 === 2 ? null : true,
+      trend_long_ma_rising: i % 3 === 2 ? null : i % 2 === 0,
+      trend_above_year_low: i % 3 === 2 ? null : true,
+      trend_near_year_high: i % 3 === 2 ? null : i % 4 !== 3,
       state: 'pending', analyzed_at: null, error_message: '', report_id: '',
       decision_label: '', score: null, agents_rated: 0, agents_total: 0,
       agents_bullish: null, agents_bearish: null, rank: null,
