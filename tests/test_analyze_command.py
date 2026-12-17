@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 from fakes import make_externals
+from helpers import mark_running
 from typer.testing import CliRunner
 
 from krx_screener import cli
@@ -527,7 +528,7 @@ def test_a_failed_stock_takes_the_servers_finished_analysis_instead_of_sending_a
 def test_an_interrupted_stock_takes_the_servers_finished_analysis(tmp_path, server, queue_db):
     _make_results(tmp_path / "results")
     _analyze(tmp_path, "--count", "1", "--dry-run")  # 대기열에 넣기만
-    AnalysisQueue(queue_db).mark_running(DATE, "000010")  # 처리하다 끊긴 상태
+    mark_running(queue_db, DATE, "000010")  # 처리하다 끊긴 상태
     server.finished["000010"] = _REPORT
     assert _analyze(tmp_path, "--count", "1", "--yes").exit_code == 0
     assert server.started == []

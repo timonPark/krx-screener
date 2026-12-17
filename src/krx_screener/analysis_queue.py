@@ -37,7 +37,7 @@ from krx_screener.analysis import (
 )
 from krx_screener.config import AnalysisConfig
 from krx_screener.flow import STATUS_LABELS
-from krx_screener.processing import finish_item, process_item
+from krx_screener.processing import process_item
 from krx_screener.repository import NotFoundError, SessionRepository
 
 PENDING = "pending"
@@ -268,9 +268,6 @@ class AnalysisQueue:
 
     # --- 처리 상태와 결과 ---
 
-    def mark_running(self, as_of: str, code: str) -> None:
-        self._repo.mark_running(self._require_session(as_of), code)
-
     def process(
         self,
         as_of: str,
@@ -288,15 +285,6 @@ class AnalysisQueue:
             self._conn, self._repo, analysis, self._require_session(as_of), code, name, date.fromisoformat(as_of), cfg,
             state_log_root, recover=recover, redo_done=redo_done,
         )
-
-    def record(self, as_of: str, outcome: AnalysisOutcome, *, state_log_root: Path) -> None:
-        """분석 결과를 적는다. 끝났으면 웹 처리와 같게 에이전트별 등급·점수·보고서 번호까지 저장하고,
-        실패면 사유를 적는다 (이미 있는 등급은 지우지 않는다)."""
-        session_id = self._require_session(as_of)
-        if outcome.status == DONE:
-            finish_item(self._conn, self._repo, session_id, outcome.code, date.fromisoformat(as_of), outcome, state_log_root)
-        else:
-            self._repo.mark_failed(session_id, outcome.code, outcome.message or "분석에 실패했습니다.")
 
     def import_done(self, as_of: str, done: dict[str, AnalysisOutcome]) -> int:
         """이전 방식(analysis.csv)으로 끝난 결과를 가져온다. 이미 끝난 종목과 서버가 받지 않는 코드는 건드리지 않는다."""
