@@ -33,6 +33,7 @@ class _Server:
         self.running: dict[tuple[str, str], str] = {}  # (종목코드, 기준일) → 서버에서 아직 도는 분석의 run_id
         self.on_snapshot = None  # 분석 도중에 호출된다 (진행 상태를 DB 에서 들여다보는 테스트용)
         self.finished: dict[str, FinishedReport] = {}  # 종목코드 → 서버에 이미 끝난 분석의 보고서 (#75·#127)
+        self.looked_up: list[str] = []  # 끝난 분석을 찾은 종목코드 (찾는 순서를 보는 테스트용)
 
 
 # 명령에 넘기는 가짜 (server 가 채운다). 명령은 `obj` 로 받는다 (cli.CliDeps)
@@ -55,6 +56,7 @@ def server(monkeypatch):
             return srv.running.get((ticker, trade_date))  # 서버에 이미 도는 분석 (#70)
 
         def find_finished_report(self, ticker, trade_date):
+            srv.looked_up.append(ticker)
             return srv.finished.get(ticker)  # 서버에 이미 끝난 분석 (#75·#127)
 
         def start(self, ticker, trade_date, effort):
@@ -514,6 +516,12 @@ def test_a_failed_stock_takes_the_servers_finished_analysis_instead_of_sending_a
     assert (row.state, row.decision) == ("done", "Overweight")
     assert "Overweight" in (day / "analysis.csv").read_text(encoding="utf-8-sig")
     assert "서버에 끝난 분석을 가져옴" in _flat(result)
+    # 보고서의 에이전트별 등급으로 평가점수도 저장한다 (웹의 다시 처리와 같게)
+    score, rated = queue_db.execute(
+        "SELECT i.score, i.agents_rated FROM session_items i JOIN sessions s ON s.id = i.session_id "
+        "WHERE s.source = 'cli' AND i.code = '000010'"
+    ).fetchone()
+    assert (score, rated) == (2.0, 1)
 
 
 def test_an_interrupted_stock_takes_the_servers_finished_analysis(tmp_path, server, queue_db):
@@ -552,3 +560,15 @@ def test_redo_still_takes_the_finished_analysis_of_a_failed_stock_in_the_range(t
     assert _analyze(tmp_path, "--count", "1", "--yes", "--redo").exit_code == 0
     assert server.started == [("000010", DATE, "low")]  # 실패한 종목은 --redo 여도 끝난 분석을 먼저 찾는다
     assert _db_rows(queue_db)["000010"].decision == "Overweight"
+
+
+@pytest.mark.parametrize(("args", "input_text"), [(("--dry-run",), None), ((), "n\n")])
+def test_dry_run_and_a_declined_confirmation_do_not_look_for_finished_analyses(tmp_path, server, queue_db, args, input_text):
+    _make_results(tmp_path / "results")
+    server.errors.add("000010")
+    _analyze(tmp_path, "--count", "1", "--yes")  # 실패
+    server.finished["000010"] = _REPORT
+    server.looked_up.clear()
+    _analyze(tmp_path, "--count", "1", *args, input_text=input_text)
+    assert server.looked_up == []  # 찾기도 확인·잠금·건강 확인을 지난 뒤에만 한다
+    assert _db_rows(queue_db)["000010"].state == "failed"
