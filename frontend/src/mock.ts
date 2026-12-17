@@ -58,11 +58,13 @@ const CRITERIA: Criteria = {
   filters: { min_avg_trading_value_krw: 1_000_000_000, avg_trading_value_window: 20, price_above_ma: [20, 60], rsi_max: null },
   exclude: ['preferred', 'spac', 'managed', 'zero_volume', 'new_listing', 'reit'],
   flow: { mode: 'mark', window_days: 5 },
+  trend: { long_ma: 200, rising_days: 22, above_year_low_pct: 25, near_year_high_pct: 25 },
 };
 const NEW_CRITERIA: Criteria = {
   filters: { min_avg_trading_value_krw: 2_000_000_000, avg_trading_value_window: 20, price_above_ma: [5, 20], rsi_max: 70 },
   exclude: ['preferred', 'spac', 'reit'],
   flow: { mode: 'filter', window_days: 3 },
+  trend: { long_ma: 150, rising_days: 20, above_year_low_pct: 30, near_year_high_pct: 20 },
 };
 const PRICE_COUNT: number = 2398;   // 시세를 받는 전종목 수 (실제 값을 흉내 낸다)
 
@@ -82,11 +84,12 @@ function makeSession(asOf: string, seeded: boolean, criteria: Criteria | null = 
       flow_status: r[6], foreign_net_5d: r[7], institution_net_5d: r[8],
       sector_code: '', sector_name: r[9], description: r[10],
       is_caution: false, is_foreign: false,
-      // 장기 추세 표시 (#93): 앞 종목은 모두 참, 셋째마다 이력 부족(null), 나머지는 일부 거짓
-      trend_above_long_ma: i % 3 === 2 ? null : true,
-      trend_long_ma_rising: i % 3 === 2 ? null : i % 2 === 0,
-      trend_above_year_low: i % 3 === 2 ? null : true,
-      trend_near_year_high: i % 3 === 2 ? null : i % 4 !== 3,
+      // 장기 추세 표시 (#93): 앞 종목은 모두 참, 셋째마다 이력 부족(null), 나머지는 일부 거짓.
+      // 조건 기록에 trend 가 없는 세션(장기 추세 기능 전에 만든 것)은 값도 없다
+      trend_above_long_ma: !criteria?.trend || i % 3 === 2 ? null : true,
+      trend_long_ma_rising: !criteria?.trend || i % 3 === 2 ? null : i % 2 === 0,
+      trend_above_year_low: !criteria?.trend || i % 3 === 2 ? null : true,
+      trend_near_year_high: !criteria?.trend || i % 3 === 2 ? null : i % 4 !== 3,
       state: 'pending', analyzed_at: null, error_message: '', report_id: '',
       decision_label: '', score: null, agents_rated: 0, agents_total: 0,
       agents_bullish: null, agents_bearish: null, rank: null,

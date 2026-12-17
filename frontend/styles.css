@@ -137,6 +137,11 @@ tr.is-running { background: #F7F5FE; }
 .flow-weak i { border: 1.5px solid var(--faint); }
 .flow-unknown i { border: 1.5px dashed var(--faint); }
 
+/* 장기 추세 (#134): 개수 + 기호. 판정 불가·기록 없음은 흐리게 */
+.trend { font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; cursor: help; }
+.trend-undetermined, .trend-none { color: var(--faint); }
+.trend-none { cursor: default; }
+
 /* 처리 여부 배지 */
 .status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .status i { width: 6px; height: 6px; border-radius: 50%; }

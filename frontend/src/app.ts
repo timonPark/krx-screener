@@ -6,6 +6,8 @@ import { createNotice } from './notice.js';
 import type { Notice, NoticeSource } from './notice.js';
 import { reportHref } from './report.js';
 import { retryPlan, serverAccepts } from './retry.js';
+import { trendView } from './trend.js';
+import type { TrendView } from './trend.js';
 import type { RetryPlan } from './retry.js';
 import type { Build, BuildState, ChartName, Counts, Item, ItemState, Session, SessionDetail, Summary, ThemeSummary } from './types.js';
 
@@ -284,6 +286,7 @@ function renderRows(items: Item[], total: number): void {
       ? '최근 5거래일 순매수를 읽지 못함 (수급 0 아님)'
       : `외국인 ${fmtInt(it.foreign_net_5d)}주 · 기관 ${fmtInt(it.institution_net_5d)}주 (5거래일)`;
     const flags: string = (it.is_caution ? '<span class="flag">투자주의</span>' : '') + (it.is_foreign ? '<span class="flag">외국기업</span>' : '');
+    const trend: TrendView = trendView(it, state.data?.session.criteria?.trend ?? null);   // 장기 추세 (#134, 표시만)
     const grade: string = it.state === 'done' && it.decision_label
       ? `<span class="grade ${GRADE_CLASS[it.decision_label] || 'g-hold'}">${esc(it.decision_label)}</span>`
       : '<span class="faint">—</span>';
@@ -295,6 +298,7 @@ function renderRows(items: Item[], total: number): void {
       <td class="nw"><div class="name">${esc(it.name)}${flags}</div><div class="sub"><span class="num">${esc(it.code)}</span> · ${esc(it.market)}</div></td>
       <td class="theme"><div class="sector">${esc(it.sector_name) || '<span class="faint">—</span>'}</div><div class="desc" title="${esc(it.description)}">${esc(it.description)}</div></td>
       <td class="nw"><span class="flow ${flowCls}" title="${esc(flowTitle)}"><i aria-hidden="true"></i>${flowLabel}</span></td>
+      <td class="nw"><span class="trend trend-${trend.kind}" title="${esc(trend.title)}">${esc(trend.text)}</span></td>
       <td class="r num">${fmtInt(it.close)}</td>
       <td class="r num">${fmtEok(it.avg_trading_value)}</td>
       <td class="r num">${it.rsi == null ? '—' : Number(it.rsi).toFixed(1)}</td>

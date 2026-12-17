@@ -96,6 +96,7 @@ def test_a_new_list_shows_its_progress_then_the_table(scenario):
     ready = facts["ready"]
     assert (ready["total"], ready["rows"], ready["buildCardShown"], ready["startDisabled"]) == ("8", 8, False, False)
     assert ready["filter"] == "20일 평균 거래대금 10억↑ · 종가 > 20일선 · 종가 > 60일선"  # 세션이 뽑을 때 쓴 조건
+    assert ready["trends"] == ["판정 불가 ––––"]  # 가짜 시세는 80거래일뿐 — 장기 추세는 판정 불가로 보이고 후보는 그대로 8개 (#134)
     assert ready["extra"].startswith("제외: 우선주·스팩·관리종목·거래정지 의심·신규상장·리츠 · 수급: 표시만")
     # 동작 오류(409)는 이어서 부른 조회가 성공해도 남는다 (다음 동작이 성공하거나 다른 세션을 고를 때까지)
     assert facts["errorAfter"] == "이미 2026-11-05 목록을 뽑는 중입니다."
@@ -223,6 +224,13 @@ def test_the_mock_mode_runs_without_a_backend_and_builds_a_new_list(scenario):
     facts = scenario("mock")
     assert facts["tag"] is True and facts["first"]["rows"] == 14
     assert facts["firstSplits"] == ["1:강세 4 · 약세 1", "2:강세 1 · 약세 5", "3:강세 3 · 약세 2", "4:"]  # 예시 데이터에도 보인다 (#96)
+    # 장기 추세 칸 (#134): 충족 개수/판정한 개수와 네 기호(● 충족 · ○ 미충족 · – 판정 불가). 판정 불가는 거짓과 따로 보인다
+    assert facts["firstTrends"] == ["1:4/4 ●●●●", "2:3/4 ●○●●", "3:판정 불가 ––––", "4:2/4 ●○●○"]
+    # 마우스를 올리면 그 세션이 쓴 값으로 항목별 설명이 나온다
+    assert facts["firstTrendTitle"] == (
+        "200일선 위: 예\n200일선 상승 (22거래일 전보다): 아니오\n52주 최저가 +25% 이상: 예\n52주 최고가 -25% 이내: 예"
+    )
+    assert facts["oldTrends"] == ["기록 없음"]  # 조건 기록이 없는 예전 세션은 판정 불가가 아니라 기록 없음
     assert facts["first"]["filter"].startswith("20일 평균 거래대금 10억↑")
     assert facts["building"] == "목록을 만드는 중입니다"
     assert facts["ready"]["total"] == "14" and facts["ready"]["session"].startswith("2026-11-04")

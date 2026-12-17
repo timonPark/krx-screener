@@ -108,6 +108,12 @@ def criteria_of(config: Config) -> dict[str, Any]:
         },
         "exclude": [key for key in EXCLUDE_KEYS if key in config.exclude],
         "flow": {"mode": config.flow.mode, "window_days": config.flow.window_days},
+        "trend": {  # 장기 추세 표시에 쓴 값 (#93·#134). 화면이 "200일선 위" 같은 이름을 이 값으로 만든다
+            "long_ma": config.trend.long_ma,
+            "rising_days": config.trend.rising_days,
+            "above_year_low_pct": config.trend.above_year_low_pct,
+            "near_year_high_pct": config.trend.near_year_high_pct,
+        },
     }
 
 

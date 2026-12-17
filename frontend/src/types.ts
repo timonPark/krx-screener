@@ -28,10 +28,18 @@ export interface FlowCriteria {
   window_days: number;
 }
 
+export interface TrendCriteria {
+  long_ma: number; // 장기 이동평균 기간 (거래일, 기본 200)
+  rising_days: number; // 장기 이동평균 상승 판정 거래일 (기본 22)
+  above_year_low_pct: number; // 52주 최저가보다 이 % 이상 높은가 (기본 25)
+  near_year_high_pct: number; // 52주 최고가에서 이 % 안쪽인가 (기본 25)
+}
+
 export interface Criteria {
   filters: Filters;
   exclude: string[]; // 제외한 종류 (preferred, spac, managed, zero_volume, new_listing, reit, caution, foreign)
   flow: FlowCriteria;
+  trend: TrendCriteria | null; // 장기 추세 표시에 쓴 값 (#134). 이 기능 전에 저장한 조건 기록이면 null
 }
 
 export interface Session {
@@ -61,7 +69,7 @@ export interface Item {
   flow_status: string; // 양호 | 부분 | 약함 | 미확인
   foreign_net_5d: number | null;
   institution_net_5d: number | null;
-  // 장기 추세 표시 (#93). null = 판정 불가(이력 부족) 또는 이 기능 전에 만든 목록. 화면 표시는 별도 이슈
+  // 장기 추세 표시 (#93). null = 판정 불가(이력 부족) 또는 이 기능 전에 만든 목록. 화면은 trend.ts (#134)
   trend_above_long_ma: boolean | null;
   trend_long_ma_rising: boolean | null;
   trend_above_year_low: boolean | null;

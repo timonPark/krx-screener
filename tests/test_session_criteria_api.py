@@ -21,6 +21,7 @@ CONFIG_CRITERIA = {
     },
     "exclude": ["preferred", "spac", "managed", "zero_volume", "new_listing", "reit"],
     "flow": {"mode": "mark", "window_days": 5},
+    "trend": {"long_ma": 200, "rising_days": 22, "above_year_low_pct": 25.0, "near_year_high_pct": 25.0},  # 장기 추세 표시에 쓴 값 (#134)
 }
 
 
@@ -91,3 +92,12 @@ def test_a_session_that_failed_still_shows_the_criteria_it_tried(client):
     session = session_of(client, session_id)
     assert session["build"]["state"] == "failed"
     assert session["criteria"] == CONFIG_CRITERIA
+
+
+def test_a_session_saved_before_the_long_term_marks_has_no_trend_criteria(client, pg_conn):
+    # #134 전에 저장한 조건 기록에는 trend 가 없다 — 응답은 null (화면은 "기록 없음"), 다른 조건은 그대로
+    created = post(client).json()["id"]
+    pg_conn.execute("UPDATE sessions SET criteria = criteria - 'trend' WHERE id = %s", (created,))
+    criteria = session_of(client, created)["criteria"]
+    assert criteria["trend"] is None
+    assert criteria["filters"] == CONFIG_CRITERIA["filters"]

@@ -23,6 +23,7 @@
 | `src/mock.ts` | 백엔드 없이 보는 예시 API (`?mock=1`) |
 | `src/config.ts` | API 주소, 갱신 간격, 보고서 링크 주소 등 |
 | `src/criteria.ts` | 세션의 조건을 필터·제외·수급 문구로 바꾸기 |
+| `src/trend.ts` | 종목의 장기 추세 네 값을 칸 글자와 항목별 설명으로 바꾸기 (#134) |
 | `src/types.ts` | 백엔드 응답의 타입 (백엔드 모델과 테스트가 대조) |
 | `dist/` | 빌드 결과 (`npm run build`). 저장소에 두지 않고 `index.html` 은 `dist/app.js` 를 불러온다 |
 
@@ -85,6 +86,7 @@
 | 종목 | 종목명, 투자주의·외국기업 표시, 아래에 `종목코드 · 시장` |
 | 업종 · 기업 설명 | 업종명, 아래에 기업 설명(길면 줄임, 마우스를 올리면 전체) |
 | 수급 | 점 + 상태 글자. 마우스를 올리면 외국인·기관 5거래일 순매수(주) |
+| 장기 추세 (#134) | `충족 개수/판정한 개수` + 네 기호(`●` 충족 · `○` 미충족 · `–` 판정 불가), 예 `3/4 ●○●●`. 순서는 장기 이동평균선 위 → 그 선 상승 → 52주 최저가 대비 → 52주 최고가 대비. 마우스를 올리면 항목별 "이름: 예/아니오/판정 불가" — 이름은 그 세션이 쓴 값(`criteria.trend`)으로 만든다 (예 `200일선 위`, `52주 최고가 -25% 이내`). 네 항목 모두 판정 불가면 `판정 불가 ––––` (흐리게, 거짓과 다르다). 조건 기록에 `trend` 가 없고 값도 없으면(장기 추세 기능 전 세션) `기록 없음`. 값은 있는데 `trend` 기록이 없는 세션은 기간 없는 이름(`장기 이동평균선 위` 등)을 쓴다. 표시만 하며 거르거나 정렬하지 않는다 (`frontend/src/trend.ts`) |
 | 종가 | 천 단위 구분 |
 | 평균 거래대금 | 억 단위 반올림 (예: `2,017억`) |
 | RSI | 소수 첫째 자리 |
@@ -196,7 +198,8 @@
   "criteria": {                       // 목록을 뽑을 때 쓴 조건. 조건 기록이 없는 세션은 null
     "filters": { "min_avg_trading_value_krw": 1000000000, "avg_trading_value_window": 20, "price_above_ma": [20, 60], "rsi_max": null },
     "exclude": ["preferred", "spac", "managed", "zero_volume", "new_listing", "reit"],   // 제외한 종류
-    "flow": { "mode": "mark", "window_days": 5 }   // mark 표시만 | filter 약함 탈락
+    "flow": { "mode": "mark", "window_days": 5 },  // mark 표시만 | filter 약함 탈락
+    "trend": { "long_ma": 200, "rising_days": 22, "above_year_low_pct": 25.0, "near_year_high_pct": 25.0 }   // 장기 추세 표시에 쓴 값 (#134). 이 기능 전에 저장한 기록이면 null
   } }
 // build.state: "building"(만드는 중) | "ready"(끝) | "failed"(실패, error 에 이유) | "interrupted"(만들다 서버가 멈춤)
 // build.stage: building 일 때 "prices"(시세) → "flow"(수급) → "sector"(업종·기업 설명), done/total 은 그 단계의 개수

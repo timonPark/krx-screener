@@ -21,6 +21,8 @@ interface SessionOption {
 interface Row {
   seq: string;
   name: string;
+  trend: string;
+  trendTitle: string;
   status: string;
   grade: string;
   score: string;
@@ -52,7 +54,7 @@ const make = (page: Page): Ui => ({
   sessions: (): Promise<SessionOption[]> => page.eval<SessionOption[]>(`[...document.getElementById('session').options].map((o) => ({ value: o.value, label: o.textContent.trim().replace(/\\s+/g, ' ') }))`),
   error: (): Promise<string | null> => page.eval<string | null>(`(() => { const n = document.getElementById('error-notice'); return n.hidden ? null : n.textContent.trim(); })()`),
   rows: (): Promise<Row[]> => page.eval<Row[]>(`[...document.querySelectorAll('#rows tr')].map((tr) => { const td = tr.querySelectorAll('td'); const c = (i) => td[i].textContent.trim().replace(/\\s+/g, ' ');
-      return { seq: c(0), name: td[1].querySelector('.name').childNodes[0].textContent.trim(), status: td[7].querySelector('.status').textContent.trim(), grade: c(8), score: c(9), rank: c(10) }; })`),
+      return { seq: c(0), name: td[1].querySelector('.name').childNodes[0].textContent.trim(), trend: c(4), trendTitle: td[4].querySelector('.trend')?.title ?? '', status: td[8].querySelector('.status').textContent.trim(), grade: c(9), score: c(10), rank: c(11) }; })`),
   idle: (ms: number = 60000): Promise<void> => page.waitFor(`!document.getElementById('poll-dot').classList.contains('live') && document.getElementById('p-running').textContent === '0'`, ms, 100),
   api: (path: string, opts: Record<string, unknown> = {}): Promise<[number, unknown]> =>
     page.eval<[number, unknown]>(`fetch('${path}', ${JSON.stringify(opts)}).then(async (r) => [r.status, await r.json()])`),
@@ -86,6 +88,7 @@ const scenarios: Record<string, Scenario> = {
     out.ready = {
       total: await ui.text('m-total'), rows: (await ui.rows()).length, session: (await ui.sessions())[0].label, buildCardShown: await ui.shown('build-card'),
       filter: await ui.text('m-filter'), extra: await ui.text('m-extra'), startDisabled: await ui.disabled('start-btn'),
+      trends: [...new Set((await ui.rows()).map((r: Row): string => r.trend))],   // 가짜 시세는 80거래일뿐이라 장기 추세는 판정 불가 (#134)
     };
     await sleep(1200);                                                      // 끝난 뒤의 갱신이 오류를 남기지 않는다
     out.errorAfter = await ui.error();
@@ -280,6 +283,11 @@ const scenarios: Record<string, Scenario> = {
     out.tag = await ui.shown('mock-tag');
     out.first = { total: await ui.text('m-total'), rows: (await ui.rows()).length, filter: await ui.text('m-filter') };
     out.firstSplits = (await ui.rows()).slice(0, 4).map((r: Row): string => `${r.seq}:${(/강세 \d+ · 약세 \d+/.exec(r.score) ?? [''])[0]}`);   // 끝난 3개만 보인다 (#96)
+    out.firstTrends = (await ui.rows()).slice(0, 4).map((r: Row): string => `${r.seq}:${r.trend}`);   // 장기 추세 칸 (#134)
+    out.firstTrendTitle = (await ui.rows())[1].trendTitle;
+    await ui.pickSession((await ui.sessions())[1].value);                   // 조건 기록이 없는 예전 세션
+    await page.waitFor(`document.getElementById('m-filter').textContent.trim() === '조건 기록 없음'`, 10000);   // 고른 세션으로 다시 그려질 때까지
+    out.oldTrends = [...new Set((await ui.rows()).map((r: Row): string => r.trend))];
     await ui.set('asof', '2026-11-04');
     await ui.click('new-list-btn');
     await page.waitFor(`!document.getElementById('build-card').hidden`, 10000);

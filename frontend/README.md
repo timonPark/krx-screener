@@ -12,6 +12,7 @@
 | `src/report.ts` | 보고서 링크 주소 만들기 |
 | `src/retry.ts` | "실패한 종목 다시 처리" 가 보낼 종목과 뺄 종목(서버가 받지 않는 형식의 코드) 고르기 |
 | `src/criteria.ts` | 세션의 조건(`criteria`)을 필터·제외·수급 문구로 바꾸기 |
+| `src/trend.ts` | 종목의 장기 추세 네 값을 칸 글자와 항목별 설명으로 바꾸기 (#134) |
 | `src/notice.ts` | 오류 알림 (동작 오류와 조회 오류가 사라지는 때를 구분) |
 | `src/mock.ts` | 백엔드 없이 보는 예시 API (`?mock=1`) |
 | `src/types.ts` | 백엔드 응답의 타입 (`Session`·`SessionDetail`·`Item` …). 백엔드 모델과 `tests/test_frontend_types.py` 가 대조한다 |
