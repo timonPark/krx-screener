@@ -1,7 +1,8 @@
 """분석 대기열 (이슈 #12): 명령줄(``run``·``analyze``·``list``)이 쓰는 대기열을 PostgreSQL 세션 저장소 위에 둔다.
 
 ``run`` 이 후보 목록을 넣고, ``analyze`` 가 아직 끝나지 않은 종목부터 보내며 끝나는 즉시 상태를 적는다. 중간에 멈춰도 다음 실행이 이어서 한다.
-서버(TradingAgents-KR)가 진행 중인 작업을 되찾는 기능은 두지 않는다 — 죽은 시점에 보내던 종목 하나를 다시 보내는 정도의 손실만 감수한다.
+종목 하나는 웹 처리와 같은 순서로 처리한다 (``process`` → ``processing.process_item``): 서버에서 아직 도는 같은 분석은 이어서 기다리고(#70),
+한 번이라도 보낸 적이 있는 종목(실패·처리 중에 끊김)은 보내기 전에 서버의 끝난 분석을 먼저 가져온다 (#75·#127).
 이전에는 SQLite 파일(``krx-screener.db``)이었다 (ADR 0001).
 
 - **기준일마다 ``source = 'cli'`` 세션 하나**가 대기열이다. 웹 화면이 만든 세션(``web``)과 섞이지 않고, 화면의 세션 목록에는 같이 보인다.
@@ -34,8 +35,9 @@ from krx_screener.analysis import (
     server_accepts,
     skipped_outcome,
 )
+from krx_screener.config import AnalysisConfig
 from krx_screener.flow import STATUS_LABELS
-from krx_screener.processing import finish_item
+from krx_screener.processing import finish_item, process_item
 from krx_screener.repository import NotFoundError, SessionRepository
 
 PENDING = "pending"
@@ -268,6 +270,24 @@ class AnalysisQueue:
 
     def mark_running(self, as_of: str, code: str) -> None:
         self._repo.mark_running(self._require_session(as_of), code)
+
+    def process(
+        self,
+        as_of: str,
+        code: str,
+        name: str,
+        analysis,
+        cfg: AnalysisConfig,
+        state_log_root: Path,
+        *,
+        recover: bool,
+        redo_done: bool = False,
+    ) -> AnalysisOutcome:
+        """종목 하나를 웹 처리와 같은 순서로 처리하고 결과를 적는다 (``processing.process_item``, #127)."""
+        return process_item(
+            self._conn, self._repo, analysis, self._require_session(as_of), code, name, date.fromisoformat(as_of), cfg,
+            state_log_root, recover=recover, redo_done=redo_done,
+        )
 
     def record(self, as_of: str, outcome: AnalysisOutcome, *, state_log_root: Path) -> None:
         """분석 결과를 적는다. 끝났으면 웹 처리와 같게 에이전트별 등급·점수·보고서 번호까지 저장하고,
