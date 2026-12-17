@@ -1,6 +1,6 @@
 # 2026-12-17 #122 하네스 원본 전체 대조와 빠진 항목 옮기기
 
-상위 에픽 #100 (2차, 마지막 하위 이슈). PR #(작성 후 채움). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 문서 8개 (`README.md`, `CLAUDE-snippet.md`, `docs/issue-workflow/` 의 `README.md`·`brainstorming.md`·`categories.md`·`code-review.md`·`registration.md`·`structure-review.md`).
+상위 에픽 #100 (2차, 마지막 하위 이슈). PR #123 (`risk:low`). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 문서 8개 (`README.md`, `CLAUDE-snippet.md`, `docs/issue-workflow/` 의 `README.md`·`brainstorming.md`·`categories.md`·`code-review.md`·`registration.md`·`structure-review.md`).
 
 ## 검토 (작업 전)
 
