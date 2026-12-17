@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 
 import pandas as pd
+import psycopg
 
 from krx_screener.analysis import DONE, AnalysisOutcome
 from krx_screener.processing import finish_item
@@ -43,17 +44,17 @@ def falling_closes(n: int = 80) -> list[float]:
 # 제품 코드는 종목을 processing.process_item 으로 처리한다 (#127). 테스트는 분석 서버 없이 상태만 만들 때 아래를 쓴다.
 
 
-def cli_session_id(conn, as_of: str) -> uuid.UUID:
+def cli_session_id(conn: psycopg.Connection, as_of: str) -> uuid.UUID:
     """기준일의 명령줄 대기열(``source = 'cli'`` 세션) 번호. 없으면 ``NotFoundError``."""
     row = conn.execute(
         "SELECT id FROM sessions WHERE source = 'cli' AND as_of = %s", (date.fromisoformat(as_of),)
     ).fetchone()
     if row is None:
-        raise NotFoundError(f"분석 대기열이 없습니다: {as_of}")
+        raise NotFoundError(f"분석 대기열이 없습니다: {as_of}. 먼저 `krx-screener run` 을 실행하세요.")  # 지운 AnalysisQueue 메서드와 같은 문구
     return row[0]
 
 
-def record_outcome(conn, as_of: str, outcome: AnalysisOutcome, *, state_log_root: Path) -> None:
+def record_outcome(conn: psycopg.Connection, as_of: str, outcome: AnalysisOutcome, *, state_log_root: Path) -> None:
     """분석 결과를 명령줄 대기열에 적는다: 끝났으면 웹 처리와 같게 등급·에이전트별 등급·점수·보고서 번호까지, 아니면 실패와 사유."""
     session_id = cli_session_id(conn, as_of)
     repo = SessionRepository(conn)
@@ -63,6 +64,6 @@ def record_outcome(conn, as_of: str, outcome: AnalysisOutcome, *, state_log_root
         repo.mark_failed(session_id, outcome.code, outcome.message or "분석에 실패했습니다.")
 
 
-def mark_running(conn, as_of: str, code: str) -> None:
+def mark_running(conn: psycopg.Connection, as_of: str, code: str) -> None:
     """명령줄 대기열의 종목을 처리 중으로 표시한다 (처리하다 끊긴 상태를 만들 때)."""
     SessionRepository(conn).mark_running(cli_session_id(conn, as_of), code)
