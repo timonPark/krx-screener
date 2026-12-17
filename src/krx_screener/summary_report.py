@@ -17,7 +17,7 @@ from datetime import date
 from html import escape
 from zoneinfo import ZoneInfo
 
-from krx_screener import summary_charts
+from krx_screener import summary, summary_charts
 from krx_screener.agent_ratings import AGENT_TOTAL
 from krx_screener.analysis import RATING_LABELS, REVIEW
 from krx_screener.flow import STATUS_LABELS
@@ -69,17 +69,12 @@ def _flows(counts: Mapping[str, int]) -> str:
 
 def _universe_rows(stats: Mapping | None) -> list[tuple[str, str]]:
     """목록을 만들 때 저장한 전종목 수치의 (항목, 값). 저장하지 않았으면 비어 있다 (종합 평가 문장이 없다고 말한다)."""
-    if not stats or not stats.get("evaluated"):
+    b = summary.breadth(stats)
+    if b is None:
         return []
-    evaluated = int(stats["evaluated"])
-    rows = [("시세를 확인한 종목", f"{evaluated:,}개")]
-    fail_each = stats.get("fail_each") or {}
-    for key in sorted(fail_each, key=lambda k: (len(k), k)):
-        if key.startswith("above_ma"):
-            share = 100 * (evaluated - fail_each[key]) / evaluated
-            rows.append((f"{key.removeprefix('above_ma')}일선 위", f"{share:.1f}%"))
-    candidates = int(stats.get("candidates", 0))
-    rows.append(("후보 조건을 모두 통과한 종목", f"{candidates:,}개 ({100 * candidates / evaluated:.1f}%)"))
+    rows = [("시세를 확인한 종목", f"{b.evaluated:,}개")]
+    rows += [(f"{n}일선 위", f"{pct:.1f}%") for n, pct in b.above_ma]
+    rows.append(("후보 조건을 모두 통과한 종목", f"{b.candidates:,}개 ({b.candidates_pct:.1f}%)"))
     return rows
 
 

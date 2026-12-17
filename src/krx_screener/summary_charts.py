@@ -18,7 +18,7 @@ from xml.sax.saxutils import escape, quoteattr
 from krx_screener.analysis import RATING_LABELS, REVIEW
 from krx_screener.flow import STATUS_LABELS
 from krx_screener.repository import StoredSummary
-from krx_screener.summary import FLOW_ORDER, RATING_ORDER, ThemeSummary
+from krx_screener.summary import FLOW_ORDER, RATING_ORDER, ThemeSummary, breadth
 
 CHART_NAMES = ("rating", "flow", "breadth", "theme-score", "theme-ratings")
 
@@ -128,19 +128,14 @@ def flow_chart(stored: StoredSummary) -> str:
 
 def breadth_chart(stored: StoredSummary) -> str | None:
     """전종목 중 이동평균선 위에 있는 종목의 비율. 목록을 만들 때 전종목 수치를 저장하지 않았으면 그리지 않는다 (None)."""
-    stats = stored.market.universe_stats
-    if not stats or not stats.get("evaluated"):
+    b = breadth(stored.market.universe_stats)
+    if b is None:
         return None
-    evaluated = int(stats["evaluated"])
-    fail_each = stats.get("fail_each") or {}
-    rows: list[tuple[str, str, float, str, str]] = []
-    for key in sorted((k for k in fail_each if k.startswith("above_ma")), key=lambda k: (len(k), k)):
-        pct = 100 * (evaluated - fail_each[key]) / evaluated
-        rows.append((key, f"{key.removeprefix('above_ma')}일선 위", pct, MUTED, f"{pct:.1f}%"))
-    candidates = int(stats.get("candidates", 0))
-    pct = 100 * candidates / evaluated
-    rows.append(("candidates", "후보 조건 통과", pct, INK, f"{pct:.1f}%"))
-    return _hbars(f"전종목 시장 폭 (시세를 확인한 {evaluated:,}개 기준)", "목록을 만들 때 센 전종목 수치", rows, 100.0)
+    rows: list[tuple[str, str, float, str, str]] = [
+        (f"above_ma{n}", f"{n}일선 위", pct, MUTED, f"{pct:.1f}%") for n, pct in b.above_ma
+    ]
+    rows.append(("candidates", "후보 조건 통과", b.candidates_pct, INK, f"{b.candidates_pct:.1f}%"))
+    return _hbars(f"전종목 시장 폭 (시세를 확인한 {b.evaluated:,}개 기준)", "목록을 만들 때 센 전종목 수치", rows, 100.0)
 
 
 def _score_limit(themes: list[ThemeSummary]) -> float:
@@ -261,17 +256,12 @@ def render_text(stored: StoredSummary) -> str:
         [(STATUS_LABELS[s], n, (f"{n}", f"{100 * n / total:.1f}%")) for s, n in flows.items()],
         max(flows.values()),
     ))
-    stats = market.universe_stats
-    if stats and stats.get("evaluated"):
-        evaluated = int(stats["evaluated"])
-        fail_each = stats.get("fail_each") or {}
-        rows = [
-            (f"{k.removeprefix('above_ma')}일선 위", 100 * (evaluated - fail_each[k]) / evaluated)
-            for k in sorted((k for k in fail_each if k.startswith("above_ma")), key=lambda k: (len(k), k))
-        ]
-        rows.append(("후보 조건 통과", 100 * int(stats.get("candidates", 0)) / evaluated))
+    b = breadth(market.universe_stats)
+    if b is not None:
+        rows = [(f"{n}일선 위", pct) for n, pct in b.above_ma]
+        rows.append(("후보 조건 통과", b.candidates_pct))
         blocks.append(_text_rows(
-            f"전종목 시장 폭 (시세를 확인한 {evaluated:,}개 기준)", [(label, pct, (f"{pct:.1f}%", "")) for label, pct in rows], 100.0, label_width=16,
+            f"전종목 시장 폭 (시세를 확인한 {b.evaluated:,}개 기준)", [(label, pct, (f"{pct:.1f}%", "")) for label, pct in rows], 100.0, label_width=16,
         ))
     themes, note = _themes(stored)
     if themes:
