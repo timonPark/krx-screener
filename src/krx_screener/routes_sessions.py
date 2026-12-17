@@ -77,12 +77,20 @@ class FlowCriteriaOut(BaseModel):
     window_days: int
 
 
+class TrendCriteriaOut(BaseModel):
+    long_ma: int  # 장기 이동평균 기간 (거래일)
+    rising_days: int  # 장기 이동평균 상승 판정 거래일
+    above_year_low_pct: float
+    near_year_high_pct: float
+
+
 class CriteriaOut(BaseModel):
     """세션이 목록을 뽑을 때 쓴 조건 (#57). 값 그대로이고 문구는 화면이 만든다."""
 
     filters: FiltersOut
     exclude: list[str]  # 제외한 종류 (preferred, spac, managed, zero_volume, new_listing, reit, caution, foreign)
     flow: FlowCriteriaOut
+    trend: TrendCriteriaOut | None = None  # 장기 추세 표시에 쓴 값 (#134). 이 기능 전에 저장한 조건 기록이면 null
 
 
 class SessionOut(BaseModel):

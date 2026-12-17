@@ -27,6 +27,7 @@ from krx_screener.routes_sessions import (
     SessionOut,
     SummaryOut,
     ThemeSummaryOut,
+    TrendCriteriaOut,
 )
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
@@ -128,6 +129,7 @@ def test_the_mock_answers_have_exactly_the_keys_of_the_backend_models():
     assert set(criteria) == set(CriteriaOut.model_fields)
     assert set(criteria["filters"]) == set(FiltersOut.model_fields)
     assert set(criteria["flow"]) == set(FlowCriteriaOut.model_fields)
+    assert set(criteria["trend"]) == set(TrendCriteriaOut.model_fields)  # 장기 추세 표시에 쓴 값 (#134)
     assert set(detail["counts"]) == set(CountsOut.model_fields)
     assert set(got["list"][0]) == set(SessionOut.model_fields)
     for item in detail["items"]:
@@ -523,3 +525,40 @@ process.exit(0);
     assert got["busy"] == {"status": 409, "body": {"detail": "이미 처리 중입니다."}}
     assert got["after"] == "done"
     assert got["nothing"] == {"started": False, "queued": 0}  # 백엔드: 200 {"started": false, "queued": 0}
+
+
+# --- 장기 추세 칸 (#134) ---
+
+TREND_JS = """
+const { trendView, sessionHasMarks } = await import(dir + '/trend.js');
+const none = { trend_above_long_ma: null, trend_long_ma_rising: null, trend_above_year_low: null, trend_near_year_high: null };
+const some = { trend_above_long_ma: true, trend_long_ma_rising: false, trend_above_year_low: true, trend_near_year_high: true };
+const trend = { long_ma: 200, rising_days: 22, above_year_low_pct: 12.25, near_year_high_pct: 25 };
+"""
+
+
+@needs_node
+def test_no_record_is_decided_per_session_not_per_stock():
+    # 값은 있는데 조건 기록(trend)이 없는 세션(#93~#134 사이 세션, 명령줄 세션)에서 이력이 짧은 종목은 판정 불가다
+    got = run_js(
+        TREND_JS
+        + """
+const withMarks = sessionHasMarks([none, some]);
+const withoutMarks = sessionHasMarks([none, none]);
+console.log(JSON.stringify({
+  withMarks, withoutMarks,
+  shortInMarkedSession: trendView(none, null, withMarks).text,
+  markedNoRecord: trendView(some, null, withMarks),
+  oldSession: trendView(none, null, withoutMarks).text,
+  recorded: trendView(none, trend, withoutMarks).text,
+  pct: trendView(some, trend, true).title,
+}));
+"""
+    )
+    assert (got["withMarks"], got["withoutMarks"]) == (True, False)
+    assert got["shortInMarkedSession"] == "판정 불가 ––––"
+    assert got["markedNoRecord"]["text"] == "3/4 ●○●●"
+    assert got["markedNoRecord"]["title"].startswith("장기 이동평균선 위: 예")  # 기록이 없으면 기간 없는 이름
+    assert got["oldSession"] == "기록 없음"
+    assert got["recorded"] == "판정 불가 ––––"  # 기록이 있으면 값이 없어도 판정 불가
+    assert "52주 최저가 +12.25% 이상" in got["pct"]  # 세션이 쓴 값 그대로 (반올림하지 않는다)

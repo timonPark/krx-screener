@@ -21,6 +21,7 @@ PAIRS = {
     "Build": models.BuildOut,
     "Filters": models.FiltersOut,
     "FlowCriteria": models.FlowCriteriaOut,
+    "TrendCriteria": models.TrendCriteriaOut,  # 장기 추세 표시에 쓴 값 (#134)
     "Criteria": models.CriteriaOut,
     "Session": models.SessionOut,
     "Item": models.ItemOut,
