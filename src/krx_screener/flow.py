@@ -181,16 +181,15 @@ def apply_flow(
         unconfirmed_by_reason={},
     )
 
+    # screen 이 이 모듈을 가져오므로 함수 안에서 가져온다
+    from krx_screener.screen import map_with_progress
+
     codes = candidates["code"].tolist() if not candidates.empty else []
-    readings: list[FlowReading] = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = pool.map(
-            lambda c: fetch_flow(c, as_of, window, fetcher, retry_wait=retry_wait), codes
+        # 결과는 입력 순서, 진행은 끝난 순서로 센다 (앞 종목 하나가 느려도 개수가 는다)
+        readings: list[FlowReading] = map_with_progress(
+            pool, lambda c: fetch_flow(c, as_of, window, fetcher, retry_wait=retry_wait), codes, progress
         )
-        for done, reading in enumerate(futures, start=1):
-            readings.append(reading)
-            if progress:
-                progress(done, len(codes))
 
     out = candidates.copy()
     out[foreign_col] = pd.array([r.foreign for r in readings], dtype="Int64")

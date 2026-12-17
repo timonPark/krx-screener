@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated
@@ -17,13 +20,12 @@ from rich.console import Console
 from rich.progress import BarColumn, Progress, TextColumn, TimeElapsedColumn
 from rich.table import Table
 
-from krx_screener import db
+from krx_screener import db, listing
 from krx_screener import server as web
 from krx_screener import universe as uni
 from krx_screener.analysis import (
     DONE,
     SKIPPED,
-    AnalysisClient,
     AnalysisError,
     AnalysisOutcome,
     rating_label,
@@ -33,9 +35,10 @@ from krx_screener.analysis import (
 from krx_screener.analysis_queue import PENDING, AnalysisQueue, QueueEntry, QueueRow
 from krx_screener.api import STALE_SCHEMA
 from krx_screener.asof import REFERENCE_CODE, AsOfError, resolve_as_of
-from krx_screener.config import ConfigError, load_config
+from krx_screener.config import Config, ConfigError, load_config
 from krx_screener.db import DatabaseError
-from krx_screener.flow import REASON_LABELS, STATUS_LABELS, apply_flow, naver_trend
+from krx_screener.externals import Externals
+from krx_screener.flow import REASON_LABELS, STATUS_LABELS
 from krx_screener.outcomes import (
     HORIZONS,
     LIMITATIONS,
@@ -47,10 +50,10 @@ from krx_screener.outcomes import (
     group_stats,
 )
 from krx_screener.outcomes import PENDING as PENDING_OUTCOME
-from krx_screener.prices import PriceFetchError, PriceStore, fdr_fetcher
-from krx_screener.repository import Session, SessionRepository
+from krx_screener.prices import PriceFetchError, PriceStore
+from krx_screener.repository import Item, Session, SessionRepository
 from krx_screener.results import load_done_analysis, write_analysis, write_results
-from krx_screener.screen import condition_names, lookback_days, run_screen
+from krx_screener.screen import condition_names, lookback_days
 
 app = typer.Typer(help="코스피·코스닥 전종목에서 분석 후보를 규칙으로 고르는 도구", no_args_is_help=True)
 console = Console()
@@ -84,6 +87,23 @@ def _today_kst() -> date:
     return datetime.now(ZoneInfo("Asia/Seoul")).date()
 
 
+@dataclass(frozen=True)
+class CliDeps:
+    """명령이 바깥 세계와 닿는 곳: 외부 경계(``Externals``, 웹과 같은 것)와 오늘 날짜.
+
+    실제로는 ``server.real_externals`` 와 한국 시각의 오늘을 쓴다. 테스트는 명령을 부를 때
+    ``CliRunner().invoke(app, args, obj=CliDeps(...))`` 로 가짜를 넘긴다 (웹의 ``Dependencies`` 와 같은 방식).
+    ``externals`` 는 설정을 받아 만든다 (분석 서버 주소가 설정에 있다. 설정이 없는 명령은 ``None``).
+    """
+
+    externals: Callable[[Config | None], Externals]
+    today: Callable[[], date]
+
+
+def _deps(ctx: typer.Context) -> CliDeps:
+    return ctx.obj if isinstance(ctx.obj, CliDeps) else CliDeps(externals=web.real_externals, today=_today_kst)
+
+
 def _parse_date(text: str | None) -> date | None:
     if text is None:
         return None
@@ -96,15 +116,17 @@ def _parse_date(text: str | None) -> date | None:
 
 @app.command()
 def universe(
+    ctx: typer.Context,
     as_of: Annotated[
         str | None, typer.Option("--date", help="신규상장 판정 기준일 (YYYY-MM-DD, 기본값: 오늘)")
     ] = None,
 ) -> None:
     """전종목 목록을 받아 종류별 개수를 보여준다. 제외 규칙은 정하지 않는다."""
-    base = _parse_date(as_of) or _today_kst()
+    deps = _deps(ctx)
+    base = _parse_date(as_of) or deps.today()
 
     try:
-        classified = uni.classify(uni.fetch_listing(), base)
+        classified = uni.classify(deps.externals(None).listing(), base)
     except uni.UniverseFetchError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
@@ -127,6 +149,7 @@ def universe(
 
 @app.command()
 def run(
+    ctx: typer.Context,
     as_of: Annotated[
         str | None, typer.Option("--date", help="기준일 (YYYY-MM-DD, 기본값: 직전 영업일)")
     ] = None,
@@ -148,25 +171,23 @@ def run(
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2) from None
 
-    today = _today_kst()
+    deps = _deps(ctx)
+    externals = deps.externals(config)
+    today = deps.today()
     try:
-        base = resolve_as_of(today, _parse_date(as_of), fdr_fetcher)
+        base = resolve_as_of(today, _parse_date(as_of), externals.prices)
     except AsOfError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
     if base == today:
         console.print("[yellow]기준일이 오늘입니다. 장 마감 전이면 종가가 확정되지 않았고 캐시도 쓰지 않습니다.[/yellow]")
 
+    # 목록 뽑기의 단계(분류 → 1단계 → 수급)는 웹과 같은 함수다 (listing). 명령줄은 결과를 파일과 대기열에 쓴다.
     try:
-        classified = uni.classify(uni.fetch_listing(), base)
+        classified = listing.classify_listing(externals, base, limit)
     except uni.UniverseFetchError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
-    if limit:
-        classified = classified.head(limit).reset_index(drop=True)
-
-    lookback = lookback_days(config.filters)
-    store = PriceStore(fdr_fetcher, base, lookback, cache, today=today, refresh=refresh)
 
     console.print(f"기준일 {base} · 대상 목록 {len(classified):,}개")
     with Progress(
@@ -181,7 +202,9 @@ def run(
         def on_progress(done: int, total: int) -> None:
             bar.update(task, completed=done, total=total)
 
-        result = run_screen(classified, config, base, store, workers, on_progress)
+        result = listing.screen(
+            classified, externals, config, base, today, workers=workers, cache_dir=cache, refresh=refresh, progress=on_progress
+        )
 
     # 1.5단계: 후보에만 수급 조회. 읽지 못한 종목은 항상 "미확인" 으로 남고 탈락하지 않는다.
     with Progress(
@@ -196,14 +219,8 @@ def run(
         def on_flow_progress(done: int, total: int) -> None:
             flow_bar.update(flow_task, completed=done, total=total)
 
-        result.candidates, result.flow = apply_flow(
-            result.candidates,
-            config.flow.mode,
-            config.flow.window_days,
-            base,
-            naver_trend,
-            workers,
-            on_flow_progress,
+        items = listing.attach_flow(
+            result, externals, config, base, mode=config.flow.mode, workers=workers, progress=on_flow_progress
         )
 
     out_dir = write_results(result, config, out, datetime.now(ZoneInfo("Asia/Seoul")))
@@ -211,7 +228,7 @@ def run(
 
     try:
         with _open_queue() as queue:
-            inserted = _register(queue, base.isoformat(), result.candidates, out_dir)
+            inserted = _register(queue, base.isoformat(), items, out_dir)
     except typer.Exit:
         console.print(
             "[yellow]결과 파일(candidates.csv, run.json)은 저장했지만 분석 대기열에는 등록하지 못했습니다. "
@@ -327,46 +344,47 @@ def _is_date(text: str) -> bool:
 _NOT_FINISHED = {"pending", "running", "failed"}
 
 
-def _cell(row: pd.Series, name: str):
-    """후보 표의 값. 칼럼이 없거나 비어 있으면 None."""
-    return row[name] if name in row.index and pd.notna(row[name]) else None
-
-
-def _candidate_entries(candidates: pd.DataFrame) -> list[QueueEntry]:
-    """후보 표(거래대금 큰 순서)를 대기열 항목으로. 순번은 1부터. 있는 값은 세션에 같이 저장된다 (웹 화면에도 보인다)."""
-
-    def whole(row, name):
-        v = _cell(row, name)
-        return None if v is None else int(round(float(v)))
-
-    entries = []
-    for rank, (_, r) in enumerate(candidates.iterrows(), start=1):
-        rsi = _cell(r, "rsi")
-        entries.append(
-            QueueEntry(
-                str(r["code"]), str(r["name"]), rank,
-                flow_status=str(_cell(r, "flow_status") or ""),
-                market=str(_cell(r, "market") or ""),
-                close=whole(r, "close"),
-                avg_trading_value=whole(r, "avg_trading_value_approx"),
-                rsi=None if rsi is None else float(rsi),
-                foreign_net_5d=whole(r, "foreign_net_5d"),
-                institution_net_5d=whole(r, "institution_net_5d"),
-                is_caution=bool(_cell(r, "is_caution") or False),
-                is_foreign=bool(_cell(r, "is_foreign") or False),
-            )
+def _entries(items: list[Item]) -> list[QueueEntry]:
+    """세션 종목(목록 뽑기·후보 파일에서 ``listing.item_from_row`` 로 만든 것)을 대기열 항목으로. 순번은 종목의 순번."""
+    return [
+        QueueEntry(
+            i.code, i.name, i.seq,
+            flow_status=STATUS_LABELS[i.flow_status],
+            market=i.market,
+            close=i.close,
+            avg_trading_value=i.avg_trading_value,
+            rsi=i.rsi,
+            foreign_net_5d=i.foreign_net_5d,
+            institution_net_5d=i.institution_net_5d,
+            is_caution=i.is_caution,
+            is_foreign=i.is_foreign,
         )
-    return entries
+        for i in items
+    ]
 
 
-def _register(
-    queue: AnalysisQueue, trade_date: str, candidates: pd.DataFrame, out_dir: Path
-) -> int:
+_LEGACY_FLOW_WINDOW = 5  # run.json 에 수급 기간이 없을 때 예전처럼 읽는 칸 (foreign_net_5d)
+
+
+def _flow_window(out_dir: Path) -> int:
+    """후보 파일을 만든 실행의 수급 기간 (같은 폴더 ``run.json``). 적혀 있지 않으면 예전처럼 5 (``foreign_net_5d`` 칸).
+
+    그 기간의 칸이 파일에 없으면 ``item_from_row`` 가 순매수 합계를 빈 값으로 둔다 (지어내지 않는다).
+    """
+    try:
+        info = json.loads((out_dir / "run.json").read_text(encoding="utf-8"))
+        window = (info.get("flow") or {}).get("window_days")
+    except (OSError, ValueError, AttributeError):
+        return _LEGACY_FLOW_WINDOW
+    return window if isinstance(window, int) and window > 0 else _LEGACY_FLOW_WINDOW
+
+
+def _register(queue: AnalysisQueue, trade_date: str, items: list[Item], out_dir: Path) -> int:
     """후보를 대기열에 넣는다 (여러 번 넣어도 안전). 새로 들어간 종목 수를 돌려준다.
 
     이 기준일을 처음 넣는 경우에만, DB 도입 전 방식(analysis.csv)으로 끝난 결과를 가져온다.
     """
-    entries = _candidate_entries(candidates)
+    entries = _entries(items)
     inserted = queue.enqueue(trade_date, entries)
     if entries and inserted == len(entries):
         queue.import_done(trade_date, load_done_analysis(out_dir))
@@ -397,6 +415,7 @@ def _plan(rows: list[QueueRow], redo: bool) -> list[tuple[QueueRow, str]]:
 
 @app.command()
 def analyze(
+    ctx: typer.Context,
     count: Annotated[
         int,
         typer.Option("--count", min=1, help="이번에 처리할 종목 수 (필수)"),
@@ -442,15 +461,18 @@ def analyze(
 
     try:
         candidates = pd.read_csv(out_dir / "candidates.csv", dtype={"code": str})
-        _candidate_entries(candidates)  # code·name 컬럼이 있는지 미리 확인
+        window = _flow_window(out_dir)
+        rows = candidates.to_dict("records") if not candidates.empty else []
+        items = [listing.item_from_row(seq, row, window) for seq, row in enumerate(rows, start=1)]  # code·name 칸이 없으면 KeyError
     except (OSError, KeyError, ValueError, pd.errors.ParserError):
         console.print(f"[red]후보 파일을 읽지 못했습니다: {out_dir / 'candidates.csv'}[/red]")
         raise typer.Exit(1) from None
 
     trade_date = out_dir.name
-    state_log_root = web.default_state_log_root()  # 에이전트별 등급을 읽는 서버의 로그 폴더 (웹 처리와 같은 규칙)
+    externals = _deps(ctx).externals(config)
+    state_log_root = externals.state_log_root  # 에이전트별 등급을 읽는 서버의 로그 폴더 (웹 처리와 같은 규칙)
     with _open_queue() as queue:
-        _register(queue, trade_date, candidates, out_dir)
+        _register(queue, trade_date, items, out_dir)
         rows = queue.rows(trade_date, count, offset)
         if not rows:
             console.print(
@@ -471,7 +493,7 @@ def analyze(
             _print_dry_run(queue, plan)
             return
 
-        client = AnalysisClient(config.analysis.base_url)
+        client = externals.analysis
         if n_send:
             if not queue.lock(trade_date):  # 웹 화면이나 다른 analyze 가 같은 목록을 처리 중이면 같은 종목을 두 번 보내게 된다
                 console.print(
@@ -703,6 +725,7 @@ def _covers(frame: pd.DataFrame, as_of: date) -> bool:
 
 @app.command()
 def outcomes(
+    ctx: typer.Context,
     session_text: Annotated[
         str | None, typer.Option("--session", help="세션 ID (기본: 가장 최근에 정리한 세션)")
     ] = None,
@@ -742,9 +765,11 @@ def outcomes(
             console.print(f"[red]{STALE_SCHEMA}[/red]")
             raise typer.Exit(1) from None
 
-    today = _today_kst()
+    deps = _deps(ctx)
+    prices = deps.externals(config).prices
+    today = deps.today()
     try:
-        end = resolve_as_of(today, None, fdr_fetcher)
+        end = resolve_as_of(today, None, prices)
     except AsOfError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(1) from None
@@ -754,8 +779,8 @@ def outcomes(
     if end > base:
         # 같은 날짜 폴더의 캐시를 목록 뽑기도 읽으므로 그보다 짧은 구간으로 캐시를 만들지 않는다
         lookback = max(lookback_days(config.filters), (end - base).days + 14)
-        store = PriceStore(fdr_fetcher, end, lookback, cache, today=today)
-        fresh = PriceStore(fdr_fetcher, end, lookback, cache, today=today, refresh=True)
+        store = PriceStore(prices, end, lookback, cache, today=today)
+        fresh = PriceStore(prices, end, lookback, cache, today=today, refresh=True)
 
         def history(code: str) -> pd.DataFrame | None:
             try:

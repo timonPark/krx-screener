@@ -4,10 +4,12 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from fakes import make_externals
 from helpers import falling_closes, make_history, make_listing, passing_closes
 from typer.testing import CliRunner
 
 from krx_screener import cli
+from krx_screener import server as web
 from krx_screener import universe as uni
 from krx_screener.config import load_config
 from krx_screener.flow import FlowFetchError, apply_flow
@@ -93,6 +95,10 @@ def _naver_rows():
     ]
 
 
+# 명령에 넘기는 가짜 (fake_world 가 채운다). 명령은 `obj` 로 받는다 (cli.CliDeps)
+_OBJ: dict = {}
+
+
 @pytest.fixture
 def fake_world(monkeypatch):
     calls = _Calls()
@@ -116,10 +122,13 @@ def fake_world(monkeypatch):
             raise FlowFetchError("HTTP 503")
         return _naver_rows()
 
-    monkeypatch.setattr(cli, "fdr_fetcher", fetch)
-    monkeypatch.setattr(cli, "naver_trend", naver)
-    monkeypatch.setattr(uni, "fetch_listing", lambda: listing)
-    monkeypatch.setattr(cli, "_today_kst", lambda: TODAY)
+    deps = cli.CliDeps(
+        externals=lambda config: make_externals(
+            web.default_state_log_root(), listing=lambda: listing, prices=fetch, trend=naver
+        ),
+        today=lambda: TODAY,
+    )
+    monkeypatch.setitem(_OBJ, "deps", deps)
     return calls
 
 
@@ -130,6 +139,7 @@ def _run(tmp_path, *extra):
             "run", "--config", str(REPO_CONFIG), "--out", str(tmp_path / "out"),
             "--cache", str(tmp_path / "cache"), *extra,
         ],
+        obj=_OBJ.get("deps"),
     )
 
 
@@ -177,7 +187,7 @@ def test_run_command_bad_config(tmp_path, fake_world):
     bad = tmp_path / "bad.yaml"
     bad.write_text("filters: {}\n", encoding="utf-8")
     result = CliRunner().invoke(
-        cli.app, ["run", "--config", str(bad), "--out", str(tmp_path / "out")]
+        cli.app, ["run", "--config", str(bad), "--out", str(tmp_path / "out")], obj=_OBJ.get("deps")
     )
     assert result.exit_code == 2
     assert "설정" in result.output
@@ -220,3 +230,20 @@ def test_run_json_flow_section_for_filter_mode(tmp_path):
     assert info["funnel"]["candidates"] == 0
     assert info["flow"]["dropped_by_filter"] == 1
     assert "미확인" in info["approximations"]["flow"]
+
+
+def test_run_command_fills_the_queues_net_buying_for_any_flow_window(tmp_path, fake_world, queue_db):
+    # 수급 기간을 5일이 아닌 값으로 바꿔도 명령줄 대기열에 순매수 합계가 들어간다 (#126: 예전에는 foreign_net_5d 열만 읽어 빈 값)
+    config = tmp_path / "config.yaml"
+    config.write_text(REPO_CONFIG.read_text(encoding="utf-8").replace("window_days: 5", "window_days: 3"), encoding="utf-8")
+    result = CliRunner().invoke(
+        cli.app,
+        ["run", "--config", str(config), "--out", str(tmp_path / "out"), "--cache", str(tmp_path / "cache")],
+        obj=_OBJ.get("deps"),
+    )
+    assert result.exit_code == 0, result.output
+    rows = queue_db.execute(
+        "SELECT i.code, i.foreign_net_5d, i.institution_net_5d FROM session_items i "
+        "JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' ORDER BY i.code"
+    ).fetchall()
+    assert rows == [("000010", 300, 150), ("000020", 300, 150), ("0126Z0", 300, 150)]  # 하루 +100·+50 × 3일

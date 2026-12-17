@@ -85,7 +85,7 @@ def test_health_reports_the_schema_version_and_the_db_agrees(client, pg_conn):
 
 ## 명령줄과 화면
 
-- **명령줄**(`run`·`analyze`·`list`)은 `CliRunner` 로 구동하고 `queue_db` 로 결과를 본다. 분석 서버는 `cli.AnalysisClient` 를 가짜 클라이언트로 바꿔 끼운다 (`tests/test_analyze_command.py`, `tests/test_queue_commands.py`).
+- **명령줄**(`run`·`analyze`·`list`·`outcomes`·`universe`)은 `CliRunner` 로 구동하고 `queue_db` 로 결과를 본다. 웹과 같은 외부 경계(`Externals`)를 쓰므로, 가짜는 `cli` 안쪽 이름을 바꿔 끼우지 않고 명령을 부를 때 `obj=cli.CliDeps(externals=lambda config: make_externals(...), today=lambda: TODAY)` 로 넘긴다 (#126, `tests/test_results_and_cli.py`, `tests/test_analyze_command.py`, `tests/test_outcomes_command.py`).
 - **화면 계약**(`tests/test_frontend_contract.py`)은 Node 22.18 이상이 있을 때만 돈다 (없으면 건너뜀). 예시 데이터(`src/mock.ts`)의 키가 백엔드 응답 모델과 같은지, 보고서 링크·오류 알림 규칙이 맞는지 본다.
 - **화면 서빙**(`tests/test_frontend_serving.py`)은 진짜 `frontend/` 를 서빙해서 모든 파일이 열리고 JS 가 모듈 형식으로 나가는지 본다.
 - **화면 타입**(`tests/test_frontend_types.py`)은 `frontend/src/types.ts` 의 인터페이스가 백엔드 응답 모델과 같은 키·같은 null 허용인지 대조한다 (#65, Node 없이 돈다).

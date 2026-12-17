@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from fakes import make_externals
 from typer.testing import CliRunner
 
 from krx_screener import cli
@@ -59,11 +60,15 @@ class FakeFetch:
         return frame[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(end))]
 
 
+# 명령에 넘기는 가짜 (world 가 채운다). 명령은 `obj` 로 받는다 (cli.CliDeps)
+_OBJ: dict = {}
+
+
 @pytest.fixture
-def world(queue_db, monkeypatch):
+def world(queue_db, monkeypatch, tmp_path):
     fetch = FakeFetch({"000010": _rising(0.02), "000020": _rising(-0.01), "000030": _rising(0.0)})
-    monkeypatch.setattr(cli, "fdr_fetcher", fetch)
-    monkeypatch.setattr(cli, "_today_kst", lambda: TODAY)
+    deps = cli.CliDeps(externals=lambda config: make_externals(tmp_path / "state_logs", prices=fetch), today=lambda: TODAY)
+    monkeypatch.setitem(_OBJ, "deps", deps)
     return fetch
 
 
@@ -85,7 +90,8 @@ def _organized_session(conn, as_of=AS_OF, organize=True):
 
 def _outcomes(tmp_path, *args):
     return CliRunner().invoke(
-        cli.app, ["outcomes", "--config", str(REPO_CONFIG), "--cache", str(tmp_path / "cache"), *args]
+        cli.app, ["outcomes", "--config", str(REPO_CONFIG), "--cache", str(tmp_path / "cache"), *args],
+        obj=_OBJ.get("deps"),
     )
 
 

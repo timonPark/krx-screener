@@ -2,9 +2,11 @@ import csv
 from pathlib import Path
 
 import pytest
+from fakes import make_externals
 from typer.testing import CliRunner
 
 from krx_screener import cli
+from krx_screener import server as web
 from krx_screener.analysis import DONE, FAILED, AnalysisError, AnalysisOutcome
 from krx_screener.analysis_queue import AnalysisQueue
 from krx_screener.results import load_done_analysis, write_analysis
@@ -30,6 +32,10 @@ class _Server:
         self.health_error = False
         self.running: dict[tuple[str, str], str] = {}  # (종목코드, 기준일) → 서버에서 아직 도는 분석의 run_id
         self.on_snapshot = None  # 분석 도중에 호출된다 (진행 상태를 DB 에서 들여다보는 테스트용)
+
+
+# 명령에 넘기는 가짜 (server 가 채운다). 명령은 `obj` 로 받는다 (cli.CliDeps)
+_OBJ: dict = {}
 
 
 @pytest.fixture
@@ -62,7 +68,13 @@ def server(monkeypatch):
         def report_id(self, run_id):
             return f"{run_id.removeprefix('run-')}_20261105_100000"  # 서버가 저장한 보고서 번호 (웹 처리와 같게 대기열에 저장된다)
 
-    monkeypatch.setattr(cli, "AnalysisClient", FakeClient)
+    deps = cli.CliDeps(
+        externals=lambda config: make_externals(
+            web.default_state_log_root(), analysis=FakeClient(config.analysis.base_url)
+        ),
+        today=cli._today_kst,
+    )
+    monkeypatch.setitem(_OBJ, "deps", deps)
     return srv
 
 
@@ -83,6 +95,7 @@ def _analyze(tmp_path, *args, input_text=None):
             "analyze", "--config", str(REPO_CONFIG), "--out", str(tmp_path / "results"), *args,
         ],
         input=input_text,
+        obj=_OBJ.get("deps"),
     )
 
 
@@ -427,3 +440,21 @@ def test_offset_dry_run_shows_only_that_window(tmp_path, server, queue_db):
 def test_negative_offset_is_rejected(tmp_path, server):
     _make_results(tmp_path / "results")
     assert _analyze(tmp_path, "--offset", "-1", "--count", "1", "--yes").exit_code == 2
+
+
+def test_registering_from_the_candidates_file_reads_net_buying_for_the_runs_flow_window(tmp_path, server, queue_db):
+    # run 이 대기열에 넣지 못했을 때 analyze 가 candidates.csv 로 등록한다. 열 이름의 기간은 같은 폴더 run.json 의 수급 기간이다 (#126)
+    day = tmp_path / "results" / DATE
+    day.mkdir(parents=True)
+    with (day / "candidates.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["code", "name", "flow_status", "foreign_net_3d", "institution_net_3d"])
+        writer.writerow(["000010", "가나다전자", "양호", 300, 150])
+    (day / "run.json").write_text('{"flow": {"window_days": 3}}', encoding="utf-8")
+    result = _analyze(tmp_path, "--count", "1", "--dry-run")
+    assert result.exit_code == 0, result.output
+    row = queue_db.execute(
+        "SELECT i.foreign_net_5d, i.institution_net_5d FROM session_items i "
+        "JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' AND i.code = '000010'"
+    ).fetchone()
+    assert row == (300, 150)
