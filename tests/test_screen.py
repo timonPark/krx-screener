@@ -302,3 +302,32 @@ def test_long_term_marks_never_remove_candidates_and_are_added_as_columns():
 def test_lookback_covers_the_longer_of_the_filters_and_the_long_term_marks():
     assert lookback_days(FILTERS, CONFIG.trend) == int(252 * 1.7) + 20  # 52주(252거래일)가 가장 길다
     assert lookback_days(FILTERS) == int(60 * 1.7) + 20  # 장기 추세 없이 부르면 예전과 같다
+
+
+def test_trend_boundaries_equal_to_the_line_or_its_past_are_not_above_or_rising():
+    from krx_screener.screen import trend_marks
+
+    flat = trend_marks(pd.Series([100.0] * 222), CONFIG.trend)
+    assert (flat["trend_above_long_ma"], flat["trend_long_ma_rising"]) == (False, False)  # 같으면 위도 상승도 아니다
+
+
+def test_trend_boundaries_exactly_at_the_year_low_and_high_margins_count():
+    from krx_screener.screen import trend_marks
+
+    low = trend_marks(pd.Series([80.0] + [100.0] * 251), CONFIG.trend)
+    assert low["trend_above_year_low"] is True  # 100 = 80 × 1.25 (이상)
+    high = trend_marks(pd.Series([100.0] + [75.0] * 251), CONFIG.trend)
+    assert high["trend_near_year_high"] is True  # 75 = 100 × 0.75 (안쪽에 포함)
+
+
+def test_between_the_rising_check_and_a_full_year_only_the_year_items_are_undetermined():
+    assert _trend(passing_closes(230)) == {
+        "trend_above_long_ma": True, "trend_long_ma_rising": True, "trend_above_year_low": None, "trend_near_year_high": None,
+    }
+
+
+def test_prices_after_the_as_of_date_are_not_used_for_the_long_term_marks():
+    later = date(2026, 11, 13)  # 기준일(11-06) 뒤 5거래일이 폭락한 시세
+    history = make_history(passing_closes(300) + [1.0] * 5, 3_000_000, later)
+    ev = evaluate(history, FILTERS, AS_OF, True, CONFIG.trend)
+    assert ev.trend == dict.fromkeys(TREND_KEYS, True)

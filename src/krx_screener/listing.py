@@ -22,6 +22,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from krx_screener import universe
@@ -62,9 +63,12 @@ def _whole(row: Mapping[str, Any], name: str) -> int | None:
 
 
 def _flag(row: Mapping[str, Any], name: str) -> bool | None:
-    """참·거짓 칸. 비어 있으면 None (판정 불가). ``candidates.csv`` 의 ``True``/``False`` 는 pandas 가 읽으며 참·거짓으로 바꾼다."""
+    """참·거짓 칸. 비어 있으면 None (판정 불가). ``candidates.csv`` 의 ``True``/``False`` 는 pandas 가 읽으며 참·거짓으로 바꾼다.
+
+    참·거짓 값이 아니면(예: 글자 ``"False"``) 판정 불가로 둔다 — 거짓을 참으로 읽지 않는다.
+    """
     value = _value(row, name)
-    return None if value is None else bool(value)
+    return bool(value) if isinstance(value, bool | np.bool_) else None
 
 
 def item_from_row(seq: int, row: Mapping[str, Any], window: int | None) -> Item:

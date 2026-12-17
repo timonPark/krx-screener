@@ -186,8 +186,10 @@ class AnalysisQueue:
                         "market = COALESCE(NULLIF(%s, ''), market), close = COALESCE(%s, close), "
                         "avg_trading_value = COALESCE(%s, avg_trading_value), rsi = COALESCE(%s, rsi), "
                         "foreign_net_5d = COALESCE(%s, foreign_net_5d), institution_net_5d = COALESCE(%s, institution_net_5d), "
-                        "is_caution = %s, is_foreign = %s, trend_above_long_ma = %s, trend_long_ma_rising = %s, "
-                        "trend_above_year_low = %s, trend_near_year_high = %s WHERE session_id = %s AND code = %s",
+                        "is_caution = %s, is_foreign = %s, trend_above_long_ma = COALESCE(%s, trend_above_long_ma), "
+                        "trend_long_ma_rising = COALESCE(%s, trend_long_ma_rising), "
+                        "trend_above_year_low = COALESCE(%s, trend_above_year_low), "
+                        "trend_near_year_high = COALESCE(%s, trend_near_year_high) WHERE session_id = %s AND code = %s",
                         (e.rank, e.name, flow, e.market, e.close, e.avg_trading_value, e.rsi, e.foreign_net_5d,
                          e.institution_net_5d, e.is_caution, e.is_foreign, e.trend_above_long_ma, e.trend_long_ma_rising,
                          e.trend_above_year_low, e.trend_near_year_high, session_id, e.code),

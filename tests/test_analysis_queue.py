@@ -324,3 +324,15 @@ def test_the_queue_session_is_locked_like_a_web_session(queue, pg_conn):
     finally:
         other.close()
     assert queue.lock("2026-01-01") is False  # 대기열이 없는 기준일은 잠글 수 없다
+
+
+def test_enqueueing_again_without_long_term_marks_keeps_the_ones_already_saved(queue):
+    # 이 기능 전에 만든 candidates.csv 로 다시 등록해도(칸 없음 → None) 이미 판정한 장기 추세를 지우지 않는다 (#93)
+    queue.enqueue(D, [QueueEntry("000010", "가", 1, "양호", trend_above_long_ma=True, trend_long_ma_rising=False)])
+    queue.enqueue(D, [QueueEntry("000010", "가", 1, "양호")])
+    marks = queue._conn.execute(
+        "SELECT trend_above_long_ma, trend_long_ma_rising FROM session_items WHERE code = '000010'"
+    ).fetchone()
+    assert marks == (True, False)
+    queue.enqueue(D, [QueueEntry("000010", "가", 1, "양호", trend_above_long_ma=False)])  # 새로 판정한 값은 바뀐다
+    assert queue._conn.execute("SELECT trend_above_long_ma FROM session_items WHERE code = '000010'").fetchone() == (False,)

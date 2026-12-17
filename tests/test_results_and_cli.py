@@ -272,3 +272,11 @@ def test_run_command_writes_long_term_marks_to_the_file_and_the_queue(tmp_path, 
         "FROM session_items i JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli'"
     ).fetchall()
     assert rows == [(None, None, None, None)] * 3
+
+
+def test_a_long_term_mark_that_is_not_a_true_or_false_value_is_undetermined_not_true():
+    from krx_screener.listing import item_from_row
+
+    item = item_from_row(1, {"code": "000010", "name": "가", "trend_above_long_ma": "False", "trend_near_year_high": True}, 5)
+    assert item.trend_above_long_ma is None  # 글자 "False" 를 참으로 읽지 않는다
+    assert item.trend_near_year_high is True

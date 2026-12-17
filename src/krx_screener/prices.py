@@ -135,10 +135,13 @@ class PriceStore:
             return
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
+            # 받을 때 쓴 시작일(_covers)은 시세를 바꾸기 전에 지우고 다 쓴 뒤에 적는다. 중간에 실패해도 예전 시작일이 새 시세와
+            # 짝지어 남지 않는다 (기록이 없으면 첫 날짜로 판단한다)
+            (self._dir / f"{code}.start").unlink(missing_ok=True)
             fd, tmp = tempfile.mkstemp(dir=self._dir, suffix=".tmp")
             os.close(fd)
             frame.to_csv(tmp)
             os.replace(tmp, self._dir / f"{code}.csv")
-            (self._dir / f"{code}.start").write_text(self._start.isoformat(), encoding="utf-8")  # 받을 때 쓴 시작일 (_covers)
+            (self._dir / f"{code}.start").write_text(self._start.isoformat(), encoding="utf-8")
         except OSError as exc:
             logger.warning("시세 캐시 저장 실패 (%s): %s", code, exc)
