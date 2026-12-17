@@ -1,6 +1,6 @@
 # 2026-12-17 #116 이슈 등록의 되짚기와 에픽의 "정한 것"·"범위 밖 근거"
 
-상위 에픽 #100 (2차). PR #(작성 후 채움). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/registration.md` ("원칙"의 되짚기·에픽은 결정의 기록이다, "되짚기", 에픽 양식의 "구현 결정"·"범위 밖").
+상위 에픽 #100 (2차). PR #120 (`risk:low`). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/registration.md` ("원칙"의 되짚기·에픽은 결정의 기록이다, "되짚기", 에픽 양식의 "구현 결정"·"범위 밖").
 
 ## 검토 (작업 전)
 
