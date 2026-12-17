@@ -1,6 +1,6 @@
 # 2026-12-17 #115 작업 전 검토와 "물을 때 추천 먼저"
 
-상위 에픽 #100 (2차). PR #(작성 후 채움). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/brainstorming.md`, `docs/issue-workflow/README.md` before 2·8·9, `CLAUDE-snippet.md` 18줄.
+상위 에픽 #100 (2차). PR #119 (`risk:low`). 원문: `timonPark/issue-harness` `ko` 브랜치 커밋 `9346859` 의 `docs/issue-workflow/brainstorming.md`, `docs/issue-workflow/README.md` before 2·8·9, `CLAUDE-snippet.md` 18줄.
 
 ## 검토 (작업 전)
 
