@@ -273,3 +273,13 @@ def test_a_list_saved_before_the_breadth_trend_shows_no_trend_chart(scenario, se
     charts = scenario("seededCharts")["charts"]
     assert [c["alt"] for c in charts] == ["등급 분포", "수급 상태 분포", "전종목 시장 폭", "업종별 평균 평가점수", "업종별 등급 구성"]
     assert all(c["loaded"] for c in charts)
+
+
+def test_a_list_with_no_checked_prices_shows_no_broken_breadth_chart(scenario, server, pg_conn):
+    """시세를 하나도 확인하지 못한 목록(evaluated 0)은 서버가 시장 폭 차트에 404 를 준다. 화면도 그 그림을 부르지 않는다 (#141)."""
+    stats = {**{k: v for k, v in STATS.items() if k != "breadth_trend"}, "evaluated": 0}
+    session = make(SessionRepository(pg_conn), ROWS, stats)
+    _organize(server, session.id)
+    charts = scenario("seededCharts")["charts"]
+    assert [c["alt"] for c in charts] == ["등급 분포", "수급 상태 분포", "업종별 평균 평가점수", "업종별 등급 구성"]
+    assert all(c["loaded"] for c in charts)  # 깨진 그림이 없다
