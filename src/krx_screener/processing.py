@@ -101,7 +101,7 @@ def process_item(
     ``redo_done`` 은 이미 끝난 종목을 일부러 다시 분석하는 경우(명령줄 ``--redo``)다: 처리 중으로 바꾸지 않고, 실패해도
     기존 등급을 지우지 않는다. 어느 종목에서 찾을지(``recover``)는 부르는 쪽이 정한다 — 웹은 "다시 처리"에서만,
     명령줄은 한 번이라도 보낸 적이 있는 종목(실패·처리 중에 끊김)에서 (#127).
-    가져온 경우는 ``status=done``·``message=RECOVERED_MESSAGE`` 인 결과를 돌려준다 (걸린 시간은 재지 않아 0). ``KeyboardInterrupt`` 는 부르는 쪽으로 그대로 올라간다.
+    가져온 경우는 ``status=done``·``message=RECOVERED_MESSAGE`` 인 결과를 돌려준다 (걸린 시간은 재지 않아 None, #132). ``KeyboardInterrupt`` 는 부르는 쪽으로 그대로 올라간다.
     ``recover`` 와 ``redo_done`` 을 함께 참으로 넘기지 않는다: 끝난 종목의 기존 등급을 서버의 옛 보고서로 덮어쓰게 된다.
     """
     if recover:

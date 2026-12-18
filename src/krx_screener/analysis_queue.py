@@ -81,7 +81,7 @@ class QueueRow:
     state: str  # pending | running | done | failed
     decision: str
     report_id: str
-    elapsed_seconds: float
+    elapsed_seconds: float | None  # DB 에 걸린 시간이 없으면(NULL) None (#132)
     message: str
 
     def to_outcome(self) -> AnalysisOutcome:
@@ -243,7 +243,7 @@ class AnalysisQueue:
                 as_of=as_of, code=r["code"], name=r["name"], rank=r["seq"],
                 flow_status=STATUS_LABELS.get(r["flow_status"], STATUS_LABELS["unconfirmed"]),
                 state=r["state"], decision=r["decision"], report_id=r["report_id"],
-                elapsed_seconds=r["elapsed_seconds"] or 0.0, message=r["error_message"],
+                elapsed_seconds=r["elapsed_seconds"], message=r["error_message"],
             )
             for r in found
         ]

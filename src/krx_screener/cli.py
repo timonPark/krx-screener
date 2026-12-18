@@ -535,10 +535,10 @@ def analyze(
                     interrupted = True
                     break
                 if redo_done and outcome.status != DONE:
-                    note = f"재분석 실패, 기존 등급 유지 ({outcome.elapsed_seconds:.0f}초)"
+                    note = f"재분석 실패, 기존 등급 유지 ({outcome.elapsed_seconds or 0:.0f}초)"  # 재지 않았으면(None) 예전처럼 0초 (#132)
                 else:
                     write_analysis(out_dir, queue.all_outcomes(trade_date))  # 끝나는 즉시 DB 에 적었다
-                    note = outcome.message if outcome.message == RECOVERED_MESSAGE else f"{outcome.elapsed_seconds:.0f}초"
+                    note = outcome.message if outcome.message == RECOVERED_MESSAGE else f"{outcome.elapsed_seconds or 0:.0f}초"
             else:
                 outcome = row.to_outcome()
                 note = "재사용" if action == "reuse" else "보내지 않음"

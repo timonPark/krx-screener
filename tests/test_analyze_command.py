@@ -589,3 +589,57 @@ def test_registering_from_the_candidates_file_keeps_the_long_term_marks(tmp_path
         "FROM session_items i JOIN sessions s ON s.id = i.session_id WHERE s.source = 'cli' AND i.code = '000010'"
     ).fetchone()
     assert row == (True, False, None, True)
+
+
+# --- 걸린 시간을 재지 않은 줄 (#132): analysis.csv 의 elapsed_seconds 는 빈 칸 (0.0 으로 채우지 않는다) ---
+
+
+def _elapsed_cells(day: Path) -> dict[str, str]:
+    return {r["code"]: r["elapsed_seconds"] for r in csv.DictReader((day / "analysis.csv").open(encoding="utf-8-sig"))}
+
+
+def test_failed_and_skipped_rows_have_a_blank_elapsed_cell(tmp_path, server, queue_db):
+    day = _make_results(tmp_path / "results")
+    server.errors.add("000010")
+    assert _analyze(tmp_path, "--count", "4", "--yes").exit_code == 0
+    cells = _elapsed_cells(day)
+    assert cells["000010"] == ""  # 실패: 시간을 저장하지 않는다
+    assert cells["0126z0"] == ""  # 서버가 받지 않아 건너뜀
+
+
+def test_a_stock_taken_from_the_servers_finished_analysis_has_a_blank_elapsed_cell(tmp_path, server, queue_db):
+    day = _make_results(tmp_path / "results")
+    server.errors.add("000010")
+    _analyze(tmp_path, "--count", "1", "--yes")
+    server.finished["000010"] = _REPORT
+    assert _analyze(tmp_path, "--count", "1", "--yes").exit_code == 0
+    assert _elapsed_cells(day)["000010"] == ""  # 가져온 분석은 시간을 재지 않았다
+
+
+def test_a_measured_time_is_still_written_to_one_decimal(tmp_path):
+    write_analysis(tmp_path, [AnalysisOutcome("000010", "가", DONE, decision="Buy", elapsed_seconds=61.26)])
+    assert _elapsed_cells(tmp_path) == {"000010": "61.3"}
+
+
+@pytest.mark.parametrize("cell", ["", "0", "0.0"])
+def test_a_blank_or_zero_elapsed_cell_reads_as_unknown(tmp_path, cell):
+    with (tmp_path / "analysis.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["code", "name", "status", "decision", "decision_label", "is_target", "report_id", "elapsed_seconds", "message"])
+        writer.writerow(["000010", "가", "done", "Hold", "보유", "False", "", cell, ""])
+    assert load_done_analysis(tmp_path)["000010"].elapsed_seconds is None
+
+
+@pytest.mark.parametrize("cell", ["", "0.0"])
+def test_a_legacy_file_without_a_time_is_imported_as_unknown(tmp_path, server, queue_db, cell):
+    day = _make_results(tmp_path / "results")
+    with (day / "analysis.csv").open("w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["code", "name", "status", "decision", "decision_label", "is_target", "report_id", "elapsed_seconds", "message"])
+        writer.writerow(["000010", "가나다전자", "done", "Hold", "보유", "False", "000010_20261104_090000", cell, ""])
+    assert _analyze(tmp_path, "--count", "1", "--dry-run").exit_code == 0
+    stored = queue_db.execute(
+        "SELECT i.state, i.elapsed_seconds FROM session_items i JOIN sessions s ON s.id = i.session_id "
+        "WHERE s.source = 'cli' AND i.code = '000010'"
+    ).fetchone()
+    assert stored == ("done", None)  # DB 에는 NULL (모름)

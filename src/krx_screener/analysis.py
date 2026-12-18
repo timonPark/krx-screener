@@ -132,7 +132,7 @@ class AnalysisOutcome:
     status: str  # done | error | timeout | skipped
     decision: str | None = None  # 내부 등급 값 (Buy 등) 또는 REVIEW
     run_id: str = ""
-    elapsed_seconds: float = 0.0
+    elapsed_seconds: float | None = None  # 잰 시간(초). 재지 않았으면(가져온 분석, 건너뜀 등) None — 0 으로 채우지 않는다 (#132)
     message: str = ""
     report_id: str = ""  # 서버가 저장한 보고서 번호. 읽지 못했으면 빈 문자열 (분석 결과는 그대로 유효하다)
 
