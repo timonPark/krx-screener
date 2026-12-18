@@ -42,7 +42,7 @@
 
 RSI 조건은 두지 않는다. 2026-11-05 기준으로 이 조건이면 **116개**다.
 
-**장기 추세** (#93): 필터를 통과한 종목에 **표시만** 한다. 후보를 거르지 않는다 (사후 검증 `outcomes` 로 쓸모를 본 뒤 필터로 쓸지 정한다). 네 가지 — 종가 > 장기 이동평균(`trend.long_ma`, 기본 200일), 그 이동평균이 `trend.rising_days`(기본 22) 거래일 전보다 높음, 종가 ≥ 52주 최저 종가 × (1 + `above_year_low_pct`%, 기본 25), 종가 ≥ 52주 최고 종가 × (1 − `near_year_high_pct`%, 기본 25). 52주는 252거래일, 최고·최저는 **종가 기준**(시세 캐시가 종가·거래량만 둔다). 이력이 모자란 항목만 판정 불가(`null`·빈 칸)이고 거짓으로 채우지 않는다 (`screen.trend_marks`). 1단계 시세 조회 구간이 이것까지 덮도록 늘었다(`lookback_days(filters, trend)`, 약 1년 반): 200종목 실측 13.4초·캐시 3.0MB(종목당 약 300거래일·15KB, 2026-12-17), 전종목이면 캐시 약 37MB로 추정(재지 않음). 짧게 받아 둔 캐시를 그대로 쓰면 이력이 있는 종목도 판정 불가가 되므로, 캐시 옆에 받을 때 쓴 시작일(`<코드>.start`)을 적고 그보다 긴 구간이 필요하면 다시 받는다 (기록이 없는 예전 캐시는 첫 날짜로 판단, `prices.PriceStore._covers`). `candidates.csv` 칸·세션 칸(스키마 v6)·종목 응답 필드는 `trend_above_long_ma`·`trend_long_ma_rising`·`trend_above_year_low`·`trend_near_year_high` (`bool | null`). 화면 표시와 보고서는 아직 없다 (화면은 별도 이슈, 보고서는 쓸모를 확인한 뒤).
+**장기 추세** (#93): 필터를 통과한 종목에 **표시만** 한다. 후보를 거르지 않는다 (사후 검증 `outcomes` 로 쓸모를 본 뒤 필터로 쓸지 정한다). 네 가지 — 종가 > 장기 이동평균(`trend.long_ma`, 기본 200일), 그 이동평균이 `trend.rising_days`(기본 22) 거래일 전보다 높음, 종가 ≥ 52주 최저 종가 × (1 + `above_year_low_pct`%, 기본 25), 종가 ≥ 52주 최고 종가 × (1 − `near_year_high_pct`%, 기본 25). 52주는 252거래일, 최고·최저는 **종가 기준**(시세 캐시가 종가·거래량만 둔다). 이력이 모자란 항목만 판정 불가(`null`·빈 칸)이고 거짓으로 채우지 않는다 (`screen.trend_marks`). 1단계 시세 조회 구간이 이것까지 덮도록 늘었다(`lookback_days(filters, trend)`, 약 1년 반): 200종목 실측 13.4초·캐시 3.0MB(종목당 약 300거래일·15KB, 2026-12-17), 전종목이면 캐시 약 37MB로 추정(재지 않음). 짧게 받아 둔 캐시를 그대로 쓰면 이력이 있는 종목도 판정 불가가 되므로, 캐시 옆에 받을 때 쓴 시작일(`<코드>.start`)을 적고 그보다 긴 구간이 필요하면 다시 받는다 (기록이 없는 예전 캐시는 첫 날짜로 판단, `prices.PriceStore._covers`). `candidates.csv` 칸·세션 칸(스키마 v6)·종목 응답 필드는 `trend_above_long_ma`·`trend_long_ma_rising`·`trend_above_year_low`·`trend_near_year_high` (`bool | null`). 화면은 후보 목록의 "장기 추세" 칸에 보인다 (#134, 이름은 세션 조건의 `trend` 값으로 만든다 — 아래 "세션이 목록을 뽑을 때 쓴 조건을 저장한다"). 보고서는 싣지 않는다 (쓸모를 확인한 뒤, #93 사용자 결정).
 
 **수급**: 필터를 통과한 종목에만 조회해서 **표시만** 한다. 후보를 거르지 않는다. 출처는 네이버 증권(비공식)이고 최근 5거래일 외국인·기관 순매수 합계의 부호로 상태를 정한다 — 양호(둘 다 매수 우위) · 부분(한쪽만) · 약함(둘 다 아님) · 미확인(읽지 못함). 미확인은 수급 0이 아니며 탈락 사유도 아니다.
 
@@ -205,7 +205,7 @@ GET https://stock.naver.com/api/domestic/detail/{종목코드}/detail?codeType=K
 | 4 정리 | `POST /api/sessions/{id}/organize` | `routes_sessions.py`, `repository.py`, `summary.py` |
 | 4' 정리 요약 보고서·차트 | `GET /api/sessions/{id}/report`(`?format=md\|html`), `GET /api/sessions/{id}/charts/{이름}.svg` (세션 조회의 `summary` 도 같은 요약) | `routes_sessions.py`, `summary_report.py`, `summary_charts.py` |
 | 상태 확인 | `GET /api/health` | `api.py` |
-| 저장 | PostgreSQL (스키마 v4) | `db.py`, `repository.py` |
+| 저장 | PostgreSQL (스키마 v6, `db.MIGRATIONS`) | `db.py`, `repository.py` |
 | 화면 | `krx-screener serve` → `/` | `server.py`, `frontend/` |
 | 명령줄 분석 대기열 | `run`·`analyze`·`list` | `analysis_queue.py`, `cli.py` |
 | 평가점수 사후 검증 (#91) | 명령줄 `outcomes` (API 없음) | `outcomes.py`, `cli.py` |
@@ -235,4 +235,4 @@ GET https://stock.naver.com/api/domestic/detail/{종목코드}/detail?codeType=K
   SQLite 와 `--db` 는 없어졌고 `analysis.csv` 의 `run_id` 열은 `report_id` 가 되었다 (`2026-11-07-12-replace-sqlite.md`).
 - **서버는 로컬 전용**이다: `krx-screener serve` 는 기본 `127.0.0.1:8100` 이고, 로그인이 없어 밖으로 열려면 `--allow-remote` 가 필요하다 (`2026-11-07-26-serve-frontend.md`).
 - **DB 에 `db init` 을 안 한 상태**(스키마가 오래됨)에서는 서버 오류 대신 한국어 안내(503)를 한다.
-- **화면의 필터 문구는 고정 글자**다. 지금 `config.yaml` 과 같지만, 세션이 목록을 뽑을 때 쓴 조건을 저장하지 않아 설정을 바꾸면 틀려진다. 세션에 조건을 저장하는 후속 작업이 필요하다 (`2026-11-07-28-screen-api-check.md`).
+- **화면의 필터 문구는 그 세션이 목록을 뽑을 때 쓴 조건으로 만든다** (#57, 위 "세션이 목록을 뽑을 때 쓴 조건을 저장한다"). 조건 기록이 없는 예전 세션·명령줄 세션은 "조건 기록 없음"이다 (`frontend/src/criteria.ts`). 이전 동작의 기록: `2026-11-07-28-screen-api-check.md`.
