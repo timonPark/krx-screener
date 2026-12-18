@@ -62,7 +62,7 @@ def test_every_chart_is_well_formed_svg_with_a_title_and_a_viewbox(name):
 
 
 def test_the_chart_names_are_the_ones_the_api_serves():
-    assert charts.CHART_NAMES == ("rating", "flow", "breadth", "theme-score", "theme-ratings")
+    assert charts.CHART_NAMES == ("rating", "flow", "breadth", "breadth-trend", "theme-score", "theme-ratings")
 
 
 def test_an_unknown_chart_name_is_rejected():
@@ -259,3 +259,58 @@ def test_the_breadth_text_chart_lists_moving_averages_from_the_shortest():
     lines = block_lines(charts.render_text(stored(SAMPLE, stats)), "전종목 시장 폭")
     labels = [label for line in lines for label in ("5일선 위", "20일선 위", "120일선 위") if line.lstrip().startswith(label)]
     assert labels == ["5일선 위", "20일선 위", "120일선 위"]
+
+
+# --- 시장 폭 추이 (#94) ---
+
+TREND = [
+    {"date": "2026-11-03", "above_ma": {"20": [400, 1000], "60": [300, 1000]}},
+    {"date": "2026-11-04", "above_ma": {"20": [500, 1000], "60": [0, 0]}},  # 60일선을 셀 수 있던 종목이 없던 날
+    {"date": "2026-11-05", "above_ma": {"20": [600, 1000], "60": [500, 1000]}},
+]
+TREND_STATS = {**STATS, "breadth_trend": TREND}
+
+
+def points(root: ET.Element, prefix: str) -> dict[str, float]:
+    """``data-key="above_ma20:날짜"`` 점의 세로 위치(cy)를 날짜별로."""
+    return {
+        e.get("data-key").split(":", 1)[1]: float(e.get("cy"))
+        for e in root.iter("{http://www.w3.org/2000/svg}circle")
+        if e.get("data-key", "").startswith(prefix + ":")
+    }
+
+
+def test_the_breadth_trend_chart_is_well_formed_svg():
+    root = parse(charts.render("breadth-trend", stored(SAMPLE, TREND_STATS)))
+    assert root.tag == "{http://www.w3.org/2000/svg}svg" and root.get("viewBox") and root.get("role") == "img"
+
+
+def test_the_breadth_trend_chart_puts_a_higher_share_higher_and_labels_each_average():
+    root = parse(charts.render("breadth-trend", stored(SAMPLE, TREND_STATS)))
+    ma20 = points(root, "above_ma20")
+    assert list(ma20) == ["2026-11-03", "2026-11-04", "2026-11-05"]
+    assert ma20["2026-11-03"] > ma20["2026-11-04"] > ma20["2026-11-05"]  # 40% → 50% → 60%, SVG 는 위로 갈수록 y 가 작다
+    assert ma20["2026-11-03"] - ma20["2026-11-04"] == pytest.approx(ma20["2026-11-04"] - ma20["2026-11-05"])  # 같은 간격
+    text = texts(root)
+    assert "20일선 위" in text and "60일선 위" in text
+    assert "2026-11-03" in text and "2026-11-05" in text
+
+
+def test_a_day_without_a_share_is_left_out_not_drawn_as_zero():
+    root = parse(charts.render("breadth-trend", stored(SAMPLE, TREND_STATS)))
+    assert list(points(root, "above_ma60")) == ["2026-11-03", "2026-11-05"]
+    lines = [e for e in root.iter("{http://www.w3.org/2000/svg}polyline") if e.get("data-key") == "above_ma60"]
+    assert lines == []  # 이어진 날이 없어 선을 긋지 않는다 (빈 날을 건너 잇지 않는다)
+    assert len([e for e in root.iter("{http://www.w3.org/2000/svg}polyline") if e.get("data-key") == "above_ma20"]) == 1
+
+
+def test_without_a_saved_trend_the_breadth_trend_chart_is_not_drawn():
+    assert charts.render("breadth-trend", stored(SAMPLE, STATS)) is None
+    assert charts.render("breadth-trend", stored(SAMPLE, None)) is None
+
+
+def test_the_text_charts_list_the_breadth_trend_by_day():
+    lines = block_lines(charts.render_text(stored(SAMPLE, TREND_STATS)), "전종목 시장 폭 추이")
+    assert any("2026-11-03" in line and "40.0%" in line and "30.0%" in line for line in lines)
+    assert any("2026-11-04" in line and "50.0%" in line and "-" in line.split("50.0%")[1] for line in lines)
+    assert "전종목 시장 폭 추이" not in charts.render_text(stored(SAMPLE, STATS))

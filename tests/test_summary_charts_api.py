@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import pytest
 from test_organize_summary_api import ROWS, STATS, make, organize
 
-ALL = ["rating", "flow", "breadth", "theme-score", "theme-ratings"]
+ALL = ["rating", "flow", "breadth", "breadth-trend", "theme-score", "theme-ratings"]
 
 
 def chart(client, session_id, name):
@@ -88,7 +88,7 @@ def test_the_html_report_is_a_self_contained_download_with_every_chart_inline(cl
     assert response.headers["content-disposition"] == 'attachment; filename="krx-screener-summary-2026-11-05.html"'
     body = response.text
     assert body.startswith("<!doctype html>") and '<html lang="ko">' in body
-    assert body.count("<svg") == 5  # 다섯 차트가 그대로 들어 있다 (외부 파일 없이 열린다)
+    assert body.count("<svg") == 6  # 여섯 차트가 그대로 들어 있다 (외부 파일 없이 열린다)
     assert "http://" not in body.replace("http://www.w3.org/2000/svg", "")  # 외부 주소를 부르지 않는다
     assert "<script" not in body
 
@@ -102,6 +102,13 @@ def test_the_html_report_holds_the_same_sentences_as_the_markdown_one(client, re
     for theme in stored["themes"]:
         assert theme["interpretation"] in body
     assert "정리 요약 — 2026-11-05" in body
+
+
+def test_the_whole_market_trend_chart_is_a_404_when_the_trend_was_not_saved(client, repo):
+    session = make(repo, ROWS, {k: v for k, v in STATS.items() if k != "breadth_trend"})  # 이 기능 전에 만든 목록
+    organize(client, session.id)
+    assert chart(client, session.id, "breadth-trend").status_code == 404
+    assert chart(client, session.id, "breadth").status_code == 200
 
 
 def test_the_html_report_has_four_charts_when_the_whole_market_numbers_are_missing(client, repo):

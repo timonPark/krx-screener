@@ -8,7 +8,7 @@ from datetime import date
 import pytest
 
 from krx_screener.repository import Item
-from krx_screener.summary import Breadth, breadth, summarize
+from krx_screener.summary import Breadth, BreadthDay, breadth, breadth_trend, summarize
 
 AS_OF = date(2026, 11, 5)
 
@@ -222,3 +222,37 @@ def test_the_assessment_lists_moving_averages_from_the_shortest():
     stats = {"evaluated": 1000, "candidates": 50, "fail_each": {"above_ma120": 700, "above_ma5": 300, "above_ma20": 400}}
     _, market = summarize([item(1, 0.1)], AS_OF, stats)
     assert "1,000개 중 5일선 위 70.0%, 20일선 위 60.0%, 120일선 위 30.0%이고" in market.assessment
+
+
+# 시장 폭 추이 (#94): 목록을 만들 때 저장한 날짜별 개수(universe_stats["breadth_trend"])를 비율로 읽는다
+
+
+@pytest.mark.parametrize("stats", [None, {}, {"evaluated": 2000}, {"breadth_trend": []}])
+def test_without_a_saved_trend_there_is_no_breadth_trend(stats):
+    assert breadth_trend(stats) is None
+
+
+def test_breadth_trend_reads_each_day_as_a_share_from_the_shortest_average():
+    stats = {"breadth_trend": [
+        {"date": "2026-11-05", "above_ma": {"60": [500, 1000], "20": [600, 1000]}},
+        {"date": "2026-11-06", "above_ma": {"20": [450, 900], "60": [0, 0]}},  # 셀 수 있던 종목이 없으면 0 이 아니라 빈 값
+    ]}
+    assert breadth_trend(stats) == (
+        BreadthDay("2026-11-05", ((20, 60.0), (60, 50.0))),
+        BreadthDay("2026-11-06", ((20, 50.0), (60, None))),
+    )
+
+
+def test_breadth_trend_days_are_listed_from_the_oldest():
+    stats = {"breadth_trend": [
+        {"date": "2026-11-06", "above_ma": {"20": [1, 2]}},
+        {"date": "2026-11-05", "above_ma": {"20": [1, 4]}},
+    ]}
+    assert [d.date for d in breadth_trend(stats)] == ["2026-11-05", "2026-11-06"]
+
+
+def test_the_assessment_does_not_mention_the_breadth_trend():
+    stats = {"evaluated": 1000, "candidates": 50, "fail_each": {"above_ma20": 400},
+             "breadth_trend": [{"date": "2026-11-05", "above_ma": {"20": [600, 1000]}}]}
+    _, market = summarize([item(1, 0.1)], AS_OF, stats)
+    assert "추이" not in market.assessment  # 표시만 하고 판단 문장을 만들지 않는다

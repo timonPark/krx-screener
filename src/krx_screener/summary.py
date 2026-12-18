@@ -157,6 +157,32 @@ def breadth(stats: Mapping | None) -> Breadth | None:
     return Breadth(evaluated, above, candidates, 100 * candidates / evaluated)
 
 
+@dataclass(frozen=True)
+class BreadthDay:
+    """시장 폭 추이의 하루: 그날 이동평균선 위에 있던 전종목의 비율."""
+
+    date: str  # ISO 날짜
+    above_ma: tuple[tuple[int, float | None], ...]  # (이동평균 일수, 그 선 위 비율 %), 짧은 선부터. 셀 수 있던 종목이 없으면 None
+
+
+def breadth_trend(stats: Mapping | None) -> tuple[BreadthDay, ...] | None:
+    """목록을 만들 때 저장한 날짜별 개수(``universe_stats["breadth_trend"]``)의 비율, 오래된 날부터. 저장하지 않았으면 None (#94).
+
+    날짜마다 분모가 다르다 (그날 봉(일봉 행)이 없거나 이력이 모자란 종목은 빠진다). 분모가 0 이면 비율을 0 으로 채우지 않고 None 으로 둔다.
+    """
+    days = (stats or {}).get("breadth_trend")
+    if not days:
+        return None
+    out = []
+    for day in sorted(days, key=lambda d: d["date"]):
+        counts = day.get("above_ma") or {}
+        above = tuple(
+            (int(n), 100 * a / total if total else None) for n, (a, total) in sorted(counts.items(), key=lambda kv: int(kv[0]))
+        )
+        out.append(BreadthDay(str(day["date"]), above))
+    return tuple(out)
+
+
 def _universe_text(stats: Mapping | None) -> str:
     b = breadth(stats)
     if b is None:

@@ -307,7 +307,7 @@ footer { margin-top: 40px; padding-top: 12px; border-top: 1px solid #DDE1E7; col
 
 
 def _figures(names: list[str], stored: StoredSummary) -> str:
-    """차트 SVG 를 ``<figure>`` 로 묶는다. 그릴 수 없는 차트(전종목 수치가 없을 때의 시장 폭)는 뺀다."""
+    """차트 SVG 를 ``<figure>`` 로 묶는다. 그릴 수 없는 차트(전종목 수치가 없을 때의 시장 폭, 추이를 저장하지 않았을 때의 시장 폭 추이)는 뺀다."""
     drawn = [svg for name in names if (svg := summary_charts.render(name, stored)) is not None]
     return '<div class="charts">' + "".join(f"<figure>{svg}</figure>" for svg in drawn) + "</div>"
 
@@ -336,7 +336,7 @@ def render_html(
         f"<p>{e(stored.market.assessment)}</p>",
         '<table class="stats">' + "".join(f"<tr><th>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in _stat_rows(stored)) + "</table>",
         "<h2>차트</h2>",
-        _figures(["rating", "flow", "breadth"], stored),
+        _figures(["rating", "flow", "breadth", "breadth-trend"], stored),
         "<h2>업종(테마)별 해석</h2>",
         f'<p class="note">{e(THEME_NOTE)}</p>',
     ]
