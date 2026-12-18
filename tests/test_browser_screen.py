@@ -12,11 +12,15 @@ import os
 import shutil
 import socket
 import subprocess
+import urllib.request
 import uuid
 from pathlib import Path
 
 import pytest
 from browser_harness import BrowserServer
+from test_organize_summary_api import ROWS, STATS, make
+
+from krx_screener.repository import SessionRepository
 
 BROWSER = Path(__file__).resolve().parent / "browser"
 MAC_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -146,12 +150,14 @@ def test_processing_updates_the_screen_and_organizing_is_gated_until_everything_
     assert status == 200 and content_type.startswith("text/markdown")
     assert disposition == 'attachment; filename="krx-screener-summary-2026-11-05.md"'
     assert first_line == "# KRX Screener 정리 요약 — 2026-11-05"
-    # 차트: 서버가 그린 SVG 가 <img> 로 실제 그려진다 (전종목 수치가 있어 다섯 개)
-    assert [c["alt"] for c in facts["charts"]] == ["등급 분포", "수급 상태 분포", "전종목 시장 폭", "업종별 평균 평가점수", "업종별 등급 구성"]
+    # 차트: 서버가 그린 SVG 가 <img> 로 실제 그려진다 (전종목 수치와 시장 폭 추이가 있어 여섯 개, 추이는 #97)
+    assert [c["alt"] for c in facts["charts"]] == [
+        "등급 분포", "수급 상태 분포", "전종목 시장 폭", "전종목 시장 폭 추이", "업종별 평균 평가점수", "업종별 등급 구성",
+    ]
     assert all(c["loaded"] for c in facts["charts"])  # 받아서 그려진 그림이다 (깨진 이미지가 아니다)
     assert all("/charts/" in c["src"] and ".svg?v=" in c["src"] for c in facts["charts"])  # 정리 시각이 주소에 붙는다
     assert facts["chartsKept"] is True  # 같은 정리면 조회가 돌아도 그림을 다시 만들지 않는다
-    status, content_type, start, svgs = facts["htmlReport"]  # HTML 보고서에도 같은 차트가 들어 있다 (시장 폭 추이까지 여섯, 화면은 #97 에서)
+    status, content_type, start, svgs = facts["htmlReport"]  # HTML 보고서에도 같은 여섯 차트가 들어 있다
     assert status == 200 and content_type.startswith("text/html") and start == "<!doctype html>" and svgs == 6
     # 정리 뒤에 종목을 다시 분석하면 순위가 낡았다고 알리고, 다시 정리하면 사라진다
     assert facts["stale"]["shown"] is True
@@ -252,3 +258,18 @@ def test_a_hidden_tab_stops_the_idle_check_and_a_shown_tab_checks_at_once(scenar
     assert facts["visibleGrowth"] >= 2  # 보이는 동안은 쉬는 중에도 조회한다
     assert facts["hiddenGrowth"] == 0  # 숨겨진 탭은 조회하지 않는다
     assert facts["shownGrowth"] >= 1  # 다시 보이면 바로 한 번 조회한다
+
+
+def _organize(server, session_id) -> None:
+    request = urllib.request.Request(f"{server.url}api/sessions/{session_id}/organize", method="POST")  # url 은 / 로 끝난다
+    with urllib.request.urlopen(request, timeout=30) as response:
+        assert response.status == 200
+
+
+def test_a_list_saved_before_the_breadth_trend_shows_no_trend_chart(scenario, server, pg_conn):
+    """시장 폭 추이를 저장하기 전에 만든 목록(#94 이전)은 추이 그림을 빼고, 깨진 그림을 보이지 않는다 (#97)."""
+    session = make(SessionRepository(pg_conn), ROWS, {k: v for k, v in STATS.items() if k != "breadth_trend"})
+    _organize(server, session.id)
+    charts = scenario("seededCharts")["charts"]
+    assert [c["alt"] for c in charts] == ["등급 분포", "수급 상태 분포", "전종목 시장 폭", "업종별 평균 평가점수", "업종별 등급 구성"]
+    assert all(c["loaded"] for c in charts)

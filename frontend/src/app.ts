@@ -464,13 +464,18 @@ function themeRow(t: ThemeSummary): string {
 
 // 차트는 서버가 그린 SVG 다 (화면과 HTML 보고서가 같은 그림을 쓴다). 그림을 새로 받는 것은 정리했을 때뿐이라, 같은 정리면 다시 그리지 않는다
 // (조회가 10초마다 도는데 그때마다 <img> 를 바꾸면 그림이 깜빡이고 다시 받는다).
-const MARKET_CHARTS: Array<[ChartName, string]> = [['rating', '등급 분포'], ['flow', '수급 상태 분포'], ['breadth', '전종목 시장 폭']];
+const MARKET_CHARTS: Array<[ChartName, string]> = [
+  ['rating', '등급 분포'], ['flow', '수급 상태 분포'], ['breadth', '전종목 시장 폭'], ['breadth-trend', '전종목 시장 폭 추이'],
+];
 const THEME_CHARTS: Array<[ChartName, string]> = [['theme-score', '업종별 평균 평가점수'], ['theme-ratings', '업종별 등급 구성']];
 
 function chartsHtml(list: Array<[ChartName, string]>, d: SessionDetail, s: Summary): string {
   const hasUniverse: boolean = asNumber(s.market.universe_stats?.evaluated) != null;   // 전종목 수치를 저장하지 않은 목록은 시장 폭을 그리지 않는다
+  const trend: unknown = s.market.universe_stats?.breadth_trend;
+  const hasTrend: boolean = Array.isArray(trend) && trend.length > 0;   // 시장 폭 추이를 저장하기 전(#94 이전)에 만든 목록은 추이를 그리지 않는다 (서버도 404)
+  const drawable: Partial<Record<ChartName, boolean>> = { breadth: hasUniverse, 'breadth-trend': hasTrend };   // 키 오타는 타입 검사가 잡는다
   const figures: string[] = list
-    .filter(([name]: [ChartName, string]): boolean => name !== 'breadth' || hasUniverse)
+    .filter(([name]: [ChartName, string]): boolean => drawable[name] ?? true)
     .flatMap(([name, label]: [ChartName, string]): string[] => {
       const href: string | null = api.chartHref(d.session.id, name, s.created_at);
       return href ? [`<figure class="chart"><a href="${esc(href)}" target="_blank" rel="noopener"><img src="${esc(href)}" alt="${esc(label)}" loading="lazy"></a></figure>`] : [];
