@@ -277,6 +277,14 @@ const scenarios: Record<string, Scenario> = {
     out.cells = (await ui.rows()).map((r: Row): string => `${r.seq}:${r.status}:${r.score}`);
   },
 
+  // 미리 넣고 정리한 세션: 정리 요약 카드의 차트 목록 (#97)
+  async seededCharts(page: Page, _ui: Ui, out: Facts): Promise<void> {
+    await page.goto(base);
+    await page.waitFor(`document.querySelectorAll('#charts-market img').length > 0`, 15000);
+    await page.waitFor(`[...document.querySelectorAll('#charts-market img, #charts-themes img')].every((i) => i.complete)`, 15000);
+    out.charts = await page.eval<Array<{ alt: string; loaded: boolean }>>(`[...document.querySelectorAll('#charts-market img, #charts-themes img')].map((i) => ({ alt: i.alt, loaded: i.naturalWidth > 0 }))`);
+  },
+
   // 예시 모드(?mock=1): 백엔드 없이 화면이 돌고 새 목록이 끝까지 만들어진다
   async mock(page: Page, ui: Ui, out: Facts): Promise<void> {
     await page.goto(new URL('?mock=1', base).href);

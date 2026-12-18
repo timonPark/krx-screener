@@ -155,7 +155,7 @@ export interface ApiErrorBody {
 
 // 보고서 형식과 차트 이름 (백엔드의 ?format=, /charts/{이름}.svg 와 같다)
 export type ReportFormat = 'md' | 'html';
-export type ChartName = 'rating' | 'flow' | 'breadth' | 'theme-score' | 'theme-ratings';
+export type ChartName = 'rating' | 'flow' | 'breadth' | 'breadth-trend' | 'theme-score' | 'theme-ratings';
 
 // 화면이 부르는 API. 진짜(api.ts 의 httpApi)와 예시(mock.ts)가 같은 모양이다.
 export interface Api {
