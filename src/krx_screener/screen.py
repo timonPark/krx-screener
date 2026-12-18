@@ -43,6 +43,10 @@ TREND_KEYS: tuple[str, ...] = (
 )
 
 
+# 시장 폭 추이 (#94): 기준일까지 최근 이만큼의 거래일마다 이동평균선 위 종목 수를 센다. 표시만 하고 판정에 쓰지 않는다.
+BREADTH_TREND_DAYS = 20
+
+
 @dataclass(frozen=True)
 class Evaluation:
     status: str
@@ -50,6 +54,7 @@ class Evaluation:
     metrics: dict[str, float] = field(default_factory=dict)
     passes: dict[str, bool] = field(default_factory=dict)
     trend: dict[str, bool | None] = field(default_factory=dict)  # 장기 추세 표시 (TREND_KEYS). 조건이 아니다
+    ma_days: dict[str, dict[int, bool]] = field(default_factory=dict)  # 시장 폭 추이용: 날짜(ISO) → {이동평균 일수: 종가가 그 위인가}
 
 
 def trend_marks(close: pd.Series, trend: TrendConfig) -> dict[str, bool | None]:
@@ -74,6 +79,19 @@ def trend_marks(close: pd.Series, trend: TrendConfig) -> dict[str, bool | None]:
         "trend_above_year_low": above_low,
         "trend_near_year_high": near_high,
     }
+
+
+def ma_days(close: pd.Series, days: tuple[int, ...], window: int = BREADTH_TREND_DAYS) -> dict[str, dict[int, bool]]:
+    """기준일까지 최근 ``window`` 거래일마다, 그날까지의 종가로 종가가 각 이동평균선 위인지 판정한다.
+
+    그날까지 이력이 모자라 이동평균을 낼 수 없는 일수는 넣지 않는다 (거짓으로 채우지 않는다). 계산은 필터와 같은 ``sma`` 다.
+    """
+    out: dict[str, dict[int, bool]] = {}
+    for back in range(min(window, len(close))):
+        upto = close.iloc[: len(close) - back]
+        marks = {n: float(upto.iloc[-1]) > value for n in days if (value := sma(upto, n)) is not None}
+        out[upto.index[-1].date().isoformat()] = marks
+    return out
 
 
 def condition_names(filters: Filters) -> list[str]:
@@ -136,7 +154,9 @@ def evaluate(
     if filters.rsi_max is not None:  # RSI 값은 늘 저장하고, 조건이 있을 때만 판정한다
         passes["rsi"] = rsi < filters.rsi_max
     marks = trend_marks(close, trend) if trend is not None else {}
-    return Evaluation(EVALUATED, metrics=metrics, passes=passes, trend=marks)
+    return Evaluation(
+        EVALUATED, metrics=metrics, passes=passes, trend=marks, ma_days=ma_days(close, tuple(filters.price_above_ma))
+    )
 
 
 def apply_static_exclusions(
@@ -164,6 +184,8 @@ class ScreenResult:
     drop_first: dict[str, int]  # 첫 번째로 만족하지 못한 조건별 탈락 수 (합 = 탈락 수)
     fail_each: dict[str, int]  # 조건별로 독립적으로 센 불충족 수 (겹침 있음, 임계값 조정용)
     flow: FlowStats | None = None  # 1.5단계를 돌렸을 때만
+    # 시장 폭 추이 (#94): 오래된 날부터 [{"date": ISO, "above_ma": {"20": [위인 수, 셀 수 있던 수], ...}}]. 판정 대상 종목만 센다
+    breadth_trend: list[dict] = field(default_factory=list)
 
 
 def map_with_progress(pool: ThreadPoolExecutor, fn: Callable, items: list, progress: Callable[[int, int], None] | None = None) -> list:
@@ -246,6 +268,7 @@ def run_screen(
         )
 
     return ScreenResult(
+        breadth_trend=_breadth_trend([ev for ev in evaluations if ev.status == EVALUATED]),
         as_of=as_of,
         candidates=candidates,
         listing_total=len(classified),
@@ -257,6 +280,23 @@ def run_screen(
         drop_first=drop_first,
         fail_each=fail_each,
     )
+
+
+def _breadth_trend(evaluations: list[Evaluation], window: int = BREADTH_TREND_DAYS) -> list[dict]:
+    """판정 대상 종목의 날짜별 표시를 모아 최근 ``window`` 거래일의 (위인 수, 셀 수 있던 수)로 센다.
+
+    그날 봉(일봉 행)이 없거나 이력이 모자란 종목은 그날 분모에서 빠진다 (0 으로 치지 않는다).
+    """
+    counts: dict[str, dict[int, list[int]]] = {}
+    for ev in evaluations:
+        for day, marks in ev.ma_days.items():
+            per_day = counts.setdefault(day, {})
+            for n, above in marks.items():
+                pair = per_day.setdefault(n, [0, 0])
+                pair[0] += int(above)
+                pair[1] += 1
+    days = sorted(counts)[-window:]
+    return [{"date": d, "above_ma": {str(n): counts[d][n] for n in sorted(counts[d])}} for d in days]
 
 
 def _round_metric(key: str, value: float) -> float:

@@ -10,6 +10,7 @@ from krx_screener import universe as uni
 from krx_screener.config import Filters, load_config
 from krx_screener.prices import PriceFetchError
 from krx_screener.screen import (
+    BREADTH_TREND_DAYS,
     EVALUATED,
     UNDETERMINED,
     ZERO_VOLUME,
@@ -331,3 +332,52 @@ def test_prices_after_the_as_of_date_are_not_used_for_the_long_term_marks():
     history = make_history(passing_closes(300) + [1.0] * 5, 3_000_000, later)
     ev = evaluate(history, FILTERS, AS_OF, True, CONFIG.trend)
     assert ev.trend == dict.fromkeys(TREND_KEYS, True)
+
+
+# --- 시장 폭 추이 (#94): 이미 받은 시세로 최근 거래일마다 이동평균선 위인지 센다 ---
+
+
+def test_evaluate_marks_each_recent_trading_day_above_or_below_each_moving_average():
+    closes = passing_closes()
+    ev = _ev(closes)
+    days = sorted(ev.ma_days)
+    assert len(days) == BREADTH_TREND_DAYS and days[-1] == AS_OF.isoformat()
+    # 기준일 값은 필터 판정과 같다
+    assert ev.ma_days[AS_OF.isoformat()] == {20: ev.passes["above_ma20"], 60: ev.passes["above_ma60"]}
+    # 사흘 전 값은 그날까지의 종가로 계산한 것이다
+    three_back = make_history(closes, 3_000_000, AS_OF).index[-4].date().isoformat()
+    upto = pd.Series(closes[:-3])
+    assert ev.ma_days[three_back] == {20: upto.iloc[-1] > upto.iloc[-20:].mean(), 60: upto.iloc[-1] > upto.iloc[-60:].mean()}
+
+
+def test_a_day_without_enough_history_for_a_moving_average_has_no_mark_for_it():
+    ev = _ev(passing_closes(70))  # 60일선은 끝 11거래일만 셀 수 있다
+    days = sorted(ev.ma_days)
+    assert len(days) == BREADTH_TREND_DAYS
+    assert all(set(ev.ma_days[d]) == {20} for d in days[:9])  # False 로 채우지 않는다
+    assert all(set(ev.ma_days[d]) == {20, 60} for d in days[9:])
+
+
+def test_run_screen_counts_the_breadth_trend_over_evaluated_stocks_only():
+    classified, histories = _screen_fixture()
+    histories["000060"] = histories["000060"].drop(histories["000060"].index[-2])  # 하루 거래가 없던 종목
+    result = run_screen(classified, CONFIG, AS_OF, FakeStore(histories))
+
+    trend = result.breadth_trend
+    assert len(trend) == BREADTH_TREND_DAYS
+    assert [d["date"] for d in trend] == sorted(d["date"] for d in trend)  # 오래된 날부터
+    last = trend[-1]
+    assert last["date"] == AS_OF.isoformat()
+    # 기준일 값은 전종목 수치(evaluated − 불충족)와 같다
+    for n in (20, 60):
+        assert last["above_ma"][str(n)] == [result.evaluated - result.fail_each[f"above_ma{n}"], result.evaluated]
+    # 거래가 없던 날은 그 종목을 분모에서 뺀다 (0 으로 치지 않는다)
+    assert trend[-2]["above_ma"]["20"][1] == result.evaluated - 1
+
+
+def test_the_saved_whole_market_numbers_carry_the_breadth_trend():
+    from krx_screener.listing import universe_stats
+
+    classified, histories = _screen_fixture()
+    result = run_screen(classified, CONFIG, AS_OF, FakeStore(histories))
+    assert universe_stats(result)["breadth_trend"] == result.breadth_trend
