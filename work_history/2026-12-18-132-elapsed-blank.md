@@ -43,6 +43,8 @@
   test_a_blank_or_zero_elapsed_cell_reads_as_unknown[ / 0 / 0.0]:  AssertionError: assert 0.0 is None
   ```
 - 고친 뒤: 관련 테스트 묶음(analyze·대기열·분석·대기열 명령·가져오기·처리 API) 221 passed, 전체 `pytest`(테스트 DB) **1692 passed**, skipped 없음, `ruff` 통과.
+- 실제 명령 (테스트 DB, `--dry-run` 이라 쿼터 없음): 후보 3개(그중 서버가 받지 않는 `0126z0`)와 `elapsed_seconds` 가 `0.0`·`312.5` 인 옛 `analysis.csv` 로 `krx-screener analyze --dry-run` → DB 에 `000010` NULL, `0126z0` NULL(건너뜀), `000020` 312.5. `--dry-run` 은 내보내기를 쓰지 않아, 명령이 쓰는 것과 같은 `write_analysis(…, queue.all_outcomes(…))` 로 내보내 보니 `000010`·`0126z0` 은 빈 칸, `000020` 은 `312.5`.
+- 화면·웹 API 는 `elapsed_seconds` 를 쓰지 않아(`frontend/src`, `routes_sessions.py` 에 없음) 화면 검증 대상이 아니다.
 - 리뷰 반영(설명 한 줄) 뒤 다시: 전체 `pytest`(테스트 DB) **1692 passed**, skipped 없음, `ruff` 통과.
 
 ## 코드 리뷰
