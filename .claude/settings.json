@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(*gh pr merge*)",
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/require-retro-before-merge.sh",
+            "timeout": 30,
+            "onFailure": "block",
+            "statusMessage": "PR 본문의 회고 확인 중"
+          }
+        ]
+      }
+    ]
+  }
+}
