@@ -470,7 +470,8 @@ const MARKET_CHARTS: Array<[ChartName, string]> = [
 const THEME_CHARTS: Array<[ChartName, string]> = [['theme-score', '업종별 평균 평가점수'], ['theme-ratings', '업종별 등급 구성']];
 
 function chartsHtml(list: Array<[ChartName, string]>, d: SessionDetail, s: Summary): string {
-  const hasUniverse: boolean = asNumber(s.market.universe_stats?.evaluated) != null;   // 전종목 수치를 저장하지 않은 목록은 시장 폭을 그리지 않는다
+  // 전종목 수치를 저장하지 않았거나 시세를 하나도 확인하지 못한(evaluated 0) 목록은 시장 폭을 그리지 않는다 (서버 summary.breadth() 와 같은 조건, #141)
+  const hasUniverse: boolean = (asNumber(s.market.universe_stats?.evaluated) ?? 0) !== 0;
   const trend: unknown = s.market.universe_stats?.breadth_trend;
   const hasTrend: boolean = Array.isArray(trend) && trend.length > 0;   // 시장 폭 추이를 저장하기 전(#94 이전)에 만든 목록은 추이를 그리지 않는다 (서버도 404)
   const drawable: Partial<Record<ChartName, boolean>> = { breadth: hasUniverse, 'breadth-trend': hasTrend };   // 키 오타는 타입 검사가 잡는다
