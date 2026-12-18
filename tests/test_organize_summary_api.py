@@ -17,6 +17,10 @@ AS_OF = date(2026, 11, 5)
 STATS = {
     "listing_total": 2800, "after_static": 2600, "evaluated": 2000, "candidates": 4, "undetermined": 50,
     "zero_volume_excluded": 40, "fail_each": {"avg_trading_value": 1500, "above_ma20": 800, "above_ma60": 1000},
+    "breadth_trend": [  # 시장 폭 추이 (#94)
+        {"date": "2026-11-04", "above_ma": {"20": [1100, 2000], "60": [900, 2000]}},
+        {"date": "2026-11-05", "above_ma": {"20": [1200, 2000], "60": [1000, 2000]}},
+    ],
 }
 
 

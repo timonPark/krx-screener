@@ -18,9 +18,9 @@ from xml.sax.saxutils import escape, quoteattr
 from krx_screener.analysis import RATING_LABELS, REVIEW
 from krx_screener.flow import STATUS_LABELS
 from krx_screener.repository import StoredSummary
-from krx_screener.summary import FLOW_ORDER, RATING_ORDER, ThemeSummary, breadth
+from krx_screener.summary import FLOW_ORDER, RATING_ORDER, ThemeSummary, breadth, breadth_trend
 
-CHART_NAMES = ("rating", "flow", "breadth", "theme-score", "theme-ratings")
+CHART_NAMES = ("rating", "flow", "breadth", "breadth-trend", "theme-score", "theme-ratings")
 
 # 업종별 차트에 그리는 업종 수의 상한. 후보가 많은 업종부터 그린다 (그 이상은 글자가 겹쳐 읽을 수 없다).
 MAX_THEMES = 15
@@ -33,6 +33,7 @@ RATING_COLORS = {
 }
 FLOW_COLORS = {"strong": "#1E7A4F", "partial": "#B07A00", "weak": "#8A919C", "unconfirmed": "#D5D9E0"}
 UP, DOWN = "#C8323C", "#2A5DB0"  # 평가점수 양수(빨강)·음수(파랑)
+TREND_COLORS = (INK, "#8A919C", "#B07A00", "#1E7A4F")  # 시장 폭 추이의 선: 짧은 이동평균부터. 매수·매도 색(빨강·파랑)은 쓰지 않는다
 
 ROW_H = 26
 BAR_H = 16
@@ -138,6 +139,60 @@ def breadth_chart(stored: StoredSummary) -> str | None:
     return _hbars(f"전종목 시장 폭 (시세를 확인한 {b.evaluated:,}개 기준)", "목록을 만들 때 센 전종목 수치", rows, 100.0)
 
 
+def breadth_trend_chart(stored: StoredSummary) -> str | None:
+    """날짜별로 전종목 중 이동평균선 위에 있던 종목의 비율 (꺾은선, 세로축 0~100%). 추이를 저장하지 않은 목록이면 None (#94).
+
+    비율이 없는 날(셀 수 있던 종목이 없던 날)은 점을 찍지 않고, 그 양옆을 잇지도 않는다.
+    """
+    days = breadth_trend(stored.market.universe_stats)
+    if days is None:
+        return None
+    left, plot_w, plot_h, width = 44, 480, 180, 560
+    legend = TOP + 12  # 부제 아래 범례 줄
+    top = legend + 22
+    bottom = top + plot_h
+    step = plot_w / (len(days) - 1) if len(days) > 1 else 0.0
+
+    def x_at(i: int) -> float:
+        return left + (i * step if len(days) > 1 else plot_w / 2)
+
+    def y_at(pct: float) -> float:
+        return bottom - plot_h * pct / 100
+
+    body: list[str] = []
+    for pct in (0, 50, 100):  # 눈금
+        y = y_at(pct)
+        body += [
+            f'<line x1="{left}" x2="{left + plot_w}" y1="{_num(y)}" y2="{_num(y)}" stroke="{GRID}"/>',
+            _text(left - 6, y + 4, f"{pct}%", size=11, fill=MUTED, anchor="end"),
+        ]
+    averages = sorted({n for d in days for n, _ in d.above_ma})
+    for k, n in enumerate(averages):
+        color = TREND_COLORS[k % len(TREND_COLORS)]
+        lx = left + k * 110
+        body += [f'<rect x="{lx}" y="{legend - 4}" width="14" height="3" fill="{color}"/>', _text(lx + 18, legend, f"{n}일선 위", size=11, fill=MUTED)]
+        values = [dict(d.above_ma).get(n) for d in days]
+        runs: list[list[tuple[float, float]]] = [[]]
+        for i, pct in enumerate(values):
+            if pct is None:
+                runs.append([])
+                continue
+            runs[-1].append((x_at(i), y_at(pct)))
+            body.append(
+                f'<circle data-key={quoteattr(f"above_ma{n}:{days[i].date}")} data-pct="{pct:.1f}" '
+                f'cx="{_num(x_at(i))}" cy="{_num(y_at(pct))}" r="2.5" fill="{color}"/>'
+            )
+        for run in runs:
+            if len(run) > 1:
+                pts = " ".join(f"{_num(x)},{_num(y)}" for x, y in run)
+                body.append(f'<polyline data-key="above_ma{n}" points="{pts}" fill="none" stroke="{color}" stroke-width="2"/>')
+    body.append(_text(x_at(0), bottom + 16, days[0].date, size=11, fill=MUTED, anchor="start" if len(days) > 1 else "middle"))
+    if len(days) > 1:
+        body.append(_text(x_at(len(days) - 1), bottom + 16, days[-1].date, size=11, fill=MUTED, anchor="end"))
+    title = f"전종목 시장 폭 추이 (최근 {len(days)}거래일)"
+    return _svg(width, bottom + 28, title, "목록을 만들 때 받은 시세로 센 날짜별 비율", body)
+
+
 def _score_limit(themes: list[ThemeSummary]) -> float:
     """눈금 끝의 점수: 가장 큰 막대가 눈금의 80% 까지만 가도록 0.2 단위로 올림한다 (값이 작아도 막대가 보이고, 남는 20% 에 값 글이 들어간다)."""
     return max(0.5, math.ceil(max(abs(t.avg_score) for t in themes) / 0.8 * 5) / 5)
@@ -222,6 +277,10 @@ def _pad(text: str, width: int) -> str:
     return text + " " * max(0, width - _display_width(text))
 
 
+def _rjust(text: str, width: int) -> str:
+    return " " * max(0, width - _display_width(text)) + text
+
+
 def _text_bar(value: float, scale: float, width: int = TEXT_BAR) -> str:
     """0 이면 막대가 없고, 0 보다 크면 아무리 작아도 한 칸은 그린다."""
     return "█" * max(1, round(width * value / scale)) if value > 0 and scale else ""
@@ -263,6 +322,16 @@ def render_text(stored: StoredSummary) -> str:
         blocks.append(_text_rows(
             f"전종목 시장 폭 (시세를 확인한 {b.evaluated:,}개 기준)", [(label, pct, (f"{pct:.1f}%", "")) for label, pct in rows], 100.0, label_width=16,
         ))
+    days = breadth_trend(market.universe_stats)
+    if days is not None:
+        averages = sorted({n for d in days for n, _ in d.above_ma})
+        lines = [f"전종목 시장 폭 추이 (최근 {len(days)}거래일, 이동평균선 위 비율)"]
+        lines.append("  " + _pad("날짜", 12) + "".join(_rjust(f"{n}일선 위", 14) for n in averages))
+        for d in days:
+            shares = dict(d.above_ma)
+            cells = "".join(_rjust("-" if shares.get(n) is None else f"{shares[n]:.1f}%", 14) for n in averages)  # 빈 날은 0 이 아니라 -
+            lines.append(f"  {_pad(d.date, 12)}{cells}")
+        blocks.append(lines)
     themes, note = _themes(stored)
     if themes:
         limit = _score_limit(themes)
@@ -280,6 +349,7 @@ _DRAW: dict[str, Callable[[StoredSummary], str | None]] = {
     "rating": rating_chart,
     "flow": flow_chart,
     "breadth": breadth_chart,
+    "breadth-trend": breadth_trend_chart,
     "theme-score": theme_score_chart,
     "theme-ratings": theme_ratings_chart,
 }
@@ -287,5 +357,5 @@ assert tuple(_DRAW) == CHART_NAMES
 
 
 def render(name: str, stored: StoredSummary) -> str | None:
-    """이름의 차트를 SVG 글로 그린다. 그릴 수 없으면 None (전종목 수치가 없을 때의 ``breadth``). 모르는 이름은 ``KeyError``."""
+    """이름의 차트를 SVG 글로 그린다. 그릴 수 없으면 None (전종목 수치가 없을 때의 ``breadth``, 추이를 저장하지 않았을 때의 ``breadth-trend``). 모르는 이름은 ``KeyError``."""
     return _DRAW[name](stored)

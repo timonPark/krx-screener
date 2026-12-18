@@ -186,7 +186,7 @@
 | 2 나눠서 처리 | `POST /api/sessions/{id}/process` `{"offset": 0, "count": 10}` | `202 {"started": true, "queued": 7}` · 처리 중이면 `409 {"detail": "이미 처리 중입니다."}` |
 | 2' 실패한 종목 다시 처리 | `POST /api/sessions/{id}/process-failed` (본문 없음) | `202 {"started": true, "queued": 2}` · 다시 보낼 종목이 없으면 `200 {"started": false, "queued": 0}` · 처리 중이면 `409 {"detail": "이미 처리 중입니다."}` |
 | 4' 정리 요약 보고서 | `GET /api/sessions/{id}/report` (`id`에 `latest` 가능, `?format=md\|html`) | 첨부 파일 `krx-screener-summary-{기준일}.md`(기본, 차트는 텍스트 막대그래프, 앞에 후보와 점수의 기준 절, 끝에 종목별 결과 표) 또는 `?format=html`(SVG 차트 포함, `.html`) · 정리한 적이 없으면 `409 {"detail": "정리를 먼저 실행하세요. …"}` · `format` 이 `md`·`html` 이 아니면 `422` |
-| 4'' 정리 요약 차트 | `GET /api/sessions/{id}/charts/{이름}.svg` (`id`에 `latest` 가능, 이름: `rating`·`flow`·`breadth`·`theme-score`·`theme-ratings`) | `image/svg+xml` (`Cache-Control: no-cache`) · 정리한 적이 없으면 `409` · 모르는 이름이거나 전종목 수치가 없는 목록의 `breadth` 면 `404` |
+| 4'' 정리 요약 차트 | `GET /api/sessions/{id}/charts/{이름}.svg` (`id`에 `latest` 가능, 이름: `rating`·`flow`·`breadth`·`breadth-trend`·`theme-score`·`theme-ratings`) | `image/svg+xml` (`Cache-Control: no-cache`) · 정리한 적이 없으면 `409` · 모르는 이름이거나 전종목 수치가 없는 목록의 `breadth`, 추이를 저장하지 않은 목록의 `breadth-trend`(#94, 화면 표시는 #97) 면 `404` |
 | 4 정리 | `POST /api/sessions/{id}/organize` | `200 {"ranked": 115, "unscored": 0}` · 만드는 중·실패·중단된 목록이면 `409 {"detail": "…", "remaining": 0}` · 남았으면 `409 {"detail": "…", "remaining": 3}` · 처리 중이면 `409 {"detail": "이미 처리 중입니다.", "remaining": N}` |
 
 오류는 모두 `{"detail": "한국어 메시지"}`이고 화면이 그대로 띄운다.
@@ -223,7 +223,8 @@
     "scored_count": 114, "avg_score": -0.32,     // 순위에 들어간 후보 수, 평균 평가점수(저장값 −2 ~ +2). 점수가 있는 후보가 없으면 null
     "rating_counts": { "매수": 0, "비중 확대": 0, "보유": 27, "비중 축소": 87, "매도": 0 },
     "flow_counts": { "양호": 34, "부분": 70, "약함": 10, "미확인": 0 },
-    "universe_stats": { "evaluated": 2000, "candidates": 116, "fail_each": { "above_ma20": 800 } },   // 목록을 만들 때 저장한 전종목 수치. 저장 전에 만든 목록은 null
+    "universe_stats": { "evaluated": 2000, "candidates": 116, "fail_each": { "above_ma20": 800 },     // 목록을 만들 때 저장한 전종목 수치. 저장 전에 만든 목록은 null
+      "breadth_trend": [ { "date": "2026-11-05", "above_ma": { "20": [1200, 2000] } }, … ] },        // 시장 폭 추이 (#94): 오래된 날부터 최근 20거래일, [위인 수, 셀 수 있던 수]. 추이 저장 전에 만든 목록에는 키가 없다
     "assessment": "2026-11-05 기준 점수가 있는 후보 114개의 …"   // 수치로 만든 종합 평가 문장
   },
   "themes": [                                      // 후보가 많은 업종 순. 테마 = 네이버 업종

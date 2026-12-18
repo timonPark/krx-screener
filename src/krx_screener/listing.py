@@ -184,6 +184,7 @@ def universe_stats(result: ScreenResult) -> dict:
         "undetermined": len(result.undetermined),
         "zero_volume_excluded": result.zero_volume_excluded,
         "fail_each": dict(result.fail_each),
+        "breadth_trend": result.breadth_trend,  # 시장 폭 추이 (#94). 시세를 다 읽는 지금만 셀 수 있다
     }
 
 

@@ -387,8 +387,8 @@ def get_report(session_id: str, request: Request, report_format: Literal["md", "
 def get_chart(session_id: str, name: str, request: Request) -> Response:
     """정리 요약의 차트 하나를 SVG 로 내려준다 (``latest`` 가능). 화면의 ``<img>`` 와 HTML 보고서가 같은 그림을 쓴다 (``summary_charts``).
 
-    차트 이름은 ``rating``(등급 분포), ``flow``(수급 상태), ``breadth``(전종목 시장 폭), ``theme-score``(업종별 평균 평가점수), ``theme-ratings``(업종별 등급 구성).
-    정리한 적이 없으면 ``409``, 모르는 이름이면 ``404``, 전종목 수치를 저장하지 않은 목록의 ``breadth`` 는 ``404``다.
+    차트 이름은 ``rating``(등급 분포), ``flow``(수급 상태), ``breadth``(전종목 시장 폭), ``breadth-trend``(전종목 시장 폭 추이), ``theme-score``(업종별 평균 평가점수), ``theme-ratings``(업종별 등급 구성).
+    정리한 적이 없으면 ``409``, 모르는 이름이면 ``404``, 전종목 수치를 저장하지 않은 목록의 ``breadth``, 추이를 저장하지 않은 목록의 ``breadth-trend`` 는 ``404``다.
     다시 정리하면 그림이 바뀌어서 캐시하지 않는다 (``Cache-Control: no-cache``).
     """
     with request.app.state.deps.connect() as conn:
@@ -401,7 +401,7 @@ def get_chart(session_id: str, name: str, request: Request) -> Response:
         return JSONResponse(status_code=409, content={"detail": NOT_ORGANIZED})
     svg = summary_charts.render(name, stored)
     if svg is None:
-        return JSONResponse(status_code=404, content={"detail": "이 목록은 전종목 수치가 저장되어 있지 않아 그릴 수 없습니다."})
+        return JSONResponse(status_code=404, content={"detail": "이 목록에는 이 차트를 그릴 전종목 수치(시장 폭 추이는 날짜별 개수)가 저장되어 있지 않습니다."})
     return Response(content=svg, media_type="image/svg+xml; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
