@@ -102,7 +102,7 @@ def write_analysis(out_dir: Path, outcomes: list[AnalysisOutcome]) -> Path:
                     "decision_label": rating_label(o.decision),
                     "is_target": o.is_target,
                     "report_id": o.report_id,  # 서버의 실행 번호(run_id)는 서버 메모리에만 있어 저장하지 않는다
-                    "elapsed_seconds": round(o.elapsed_seconds, 1),
+                    "elapsed_seconds": "" if o.elapsed_seconds is None else round(o.elapsed_seconds, 1),  # 재지 않은 줄은 빈 칸 (#132)
                     "message": o.message,
                 }
             )
@@ -126,7 +126,7 @@ def load_done_analysis(out_dir: Path) -> dict[str, AnalysisOutcome]:
                     status=DONE,
                     decision=row["decision"],
                     report_id=row.get("report_id", ""),  # 이전 파일의 run_id 열은 읽지 않는다
-                    elapsed_seconds=float(row.get("elapsed_seconds") or 0),
+                    elapsed_seconds=float(row.get("elapsed_seconds") or 0) or None,  # 빈 칸·옛 파일의 0 은 모름 (#132)
                     message=row.get("message", ""),
                 )
     except (OSError, KeyError, ValueError, csv.Error):
